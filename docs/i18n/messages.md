@@ -73,7 +73,7 @@ export default defineConfig({
     "typecheck": "tsc && tsc -p dashboard/tsconfig.json"
   },
   "dependencies": {
-    "ohnejs": "0.10.1"
+    "ohnejs": "0.11.0"
   },
   "devDependencies": {
     "@types/node": "26.6.5",
