@@ -162,6 +162,7 @@ export * from './http/use-accepts.ts';
 export * from './http/use-authorization.ts';
 export * from './http/use-cookies.ts';
 export * from './http/use-event.ts';
+export * from './http/use-idle-since.ts';
 export * from './http/use-request.ts';
 export * from './http/use-response.ts';
 export * from './http/use-route-params.ts';

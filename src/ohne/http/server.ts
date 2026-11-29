@@ -24,6 +24,7 @@ import { applyHook } from '../hooks/apply-hook.ts';
 import { useHooks } from '../hooks/use-hooks.ts';
 import { usePrinter } from '../printer/use-printer.ts';
 import { endEventStreams } from './_event-streams.ts';
+import { createIdleClock, type IdleClock, holdBusy } from './_idle-clock.ts';
 import { releaseConnection } from './_request-body.ts';
 import { isAnswered, logUnhandled, routeTarget } from './_unhandled.ts';
 import { clientIP, sendResponse, toRequest, toURL } from './adapter.ts';
@@ -246,6 +247,7 @@ export interface CreateServerOptions {
  */
 export function createServer(router: Router, options: CreateServerOptions = {}): HTTPServer {
   const gate = createGate();
+  const clock = createIdleClock();
   const limits: RequestLimits = {
     maxBodySize: isUndefined(options.maxBodySize) ? undefined : parseBytes(options.maxBodySize),
     handlerTimeout: isUndefined(options.handlerTimeout)
@@ -272,7 +274,18 @@ export function createServer(router: Router, options: CreateServerOptions = {}):
     httpOptions.requestTimeout = parseDuration(options.requestTimeout);
   }
   const serve = (req: IncomingMessage, res: ServerResponse, onFirstRead?: () => void): void =>
-    void handle(router, gate, limits, trustProxy, allowedHosts, basePath, req, res, onFirstRead);
+    void handle(
+      router,
+      gate,
+      clock,
+      limits,
+      trustProxy,
+      allowedHosts,
+      basePath,
+      req,
+      res,
+      onFirstRead,
+    );
   const server = createNodeServer(httpOptions, serve);
   // Without this listener, Node sends 100 Continue before routing, so a body the route refuses is sent anyway.
   server.on('checkContinue', (req, res) => serve(req, res, () => sendContinue(res)));
@@ -297,6 +310,7 @@ interface RequestLimits {
 async function handle(
   router: Router,
   gate: Gate,
+  clock: IdleClock,
   limits: RequestLimits,
   trustProxy: (ip: string) => boolean,
   allowedHosts: ((hostname: string) => boolean) | undefined,
@@ -323,6 +337,7 @@ async function handle(
     res.end();
     return;
   }
+  const busy = holdBusy(clock);
 
   let drain: (() => Promise<void>) | undefined;
   let unhold: (() => void) | undefined;
@@ -362,6 +377,7 @@ async function handle(
     abortOnDisconnect(res, controller);
     const request = toRequest(req, { url, maxBodySize, signal: controller.signal, onFirstRead });
     unhold = holdRequest(controller.signal, request);
+    busy.attach(request);
 
     if (match.type === 'matched' || match.type === 'options') {
       route = match.type === 'matched' ? match.route : autoOptionsRoute(match.allow);
@@ -409,6 +425,7 @@ async function handle(
       usePrinter().error(`\`request:complete\` rejected: ${errorMessage(error)}`);
     }
     unhold?.();
+    busy.release();
     release();
   }
 }
