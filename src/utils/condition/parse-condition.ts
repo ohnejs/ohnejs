@@ -91,12 +91,15 @@ function isScalar(value: unknown): value is string | number | boolean {
 }
 
 /**
- * Negates a node by De Morgan: groups swap `and` and `or` over negated children, leaves flip `negated`.
+ * Groups `nodes` under `kind`, swapped when `negated` by De Morgan; a single node stands alone.
  */
-function negate(node: ConditionNode): ConditionNode {
-  if (node.kind === 'and') return { kind: 'or', nodes: node.nodes.map(negate) };
-  if (node.kind === 'or') return { kind: 'and', nodes: node.nodes.map(negate) };
-  return { ...node, negated: !node.negated };
+function group(
+  kind: 'and' | 'or',
+  nodes: readonly ConditionNode[],
+  negated: boolean,
+): ConditionNode {
+  if (nodes.length === 1) return nodes[0];
+  return { kind: (kind === 'and') === negated ? 'or' : 'and', nodes };
 }
 
 /**
@@ -107,11 +110,12 @@ function compareLeaf(
   value: unknown,
   field: readonly string[],
   path: string,
+  negated: boolean,
 ): ConditionNode {
   const kind = compareOperators[op].value;
   if (kind === 'none') {
     if (value !== true) fail('invalidValue', path, op);
-    return { kind: 'compare', path: field, op, negated: false };
+    return { kind: 'compare', path: field, op, negated };
   }
   if (op === 'equalsTo' && isNull(value)) fail('nullEquality', path, op);
   if (kind === 'scalar[]') {
@@ -120,7 +124,7 @@ function compareLeaf(
       if (op === 'in' && isNull(item)) fail('nullEquality', path, op);
       if (!isScalar(item)) fail('invalidValue', path, op);
     }
-    return { kind: 'compare', path: field, op, value: [...value], negated: false };
+    return { kind: 'compare', path: field, op, value: [...value], negated };
   }
   if (
     (kind === 'scalar' && !isScalar(value)) ||
@@ -129,7 +133,7 @@ function compareLeaf(
   ) {
     fail('invalidValue', path, op);
   }
-  return { kind: 'compare', path: field, op, value, negated: false };
+  return { kind: 'compare', path: field, op, value, negated };
 }
 
 /**
@@ -141,6 +145,7 @@ function parseComparison(
   path: string,
   depth: number,
   maxDepth: number,
+  negated: boolean,
 ): ConditionNode {
   if (depth > maxDepth) fail('tooDeep', path);
   if (!isPlainObject(input)) fail('invalidShape', path);
@@ -151,49 +156,53 @@ function parseComparison(
     const value = input[key];
     const keyPath = join(path, key);
     if (key === 'not') {
-      parts.push(negate(parseComparison(value, field, keyPath, depth + 1, maxDepth)));
+      parts.push(parseComparison(value, field, keyPath, depth + 1, maxDepth, !negated));
     } else if (key === 'or') {
       if (!isArray(value)) fail('invalidShape', keyPath, key);
       disjoined = true;
       for (const [index, alternative] of value.entries()) {
         alternatives.push(
-          parseComparison(alternative, field, `${keyPath}[${index}]`, depth + 1, maxDepth),
+          parseComparison(alternative, field, `${keyPath}[${index}]`, depth + 1, maxDepth, negated),
         );
       }
     } else if (key === 'has') {
       if (value === true) {
-        parts.push({ kind: 'has', path: field, condition: null, negated: false });
+        parts.push({ kind: 'has', path: field, condition: null, negated });
       } else if (isPlainObject(value)) {
         parts.push({
           kind: 'has',
           path: field,
-          condition: parseWhere(value, keyPath, depth + 1, maxDepth),
-          negated: false,
+          condition: parseWhere(value, keyPath, depth + 1, maxDepth, false),
+          negated,
         });
       } else {
         fail('invalidValue', keyPath, key);
       }
     } else if (key === 'empty') {
       if (value !== true) fail('invalidValue', keyPath, key);
-      parts.push({ kind: 'empty', path: field, negated: false });
+      parts.push({ kind: 'empty', path: field, negated });
     } else if (isCompareOperator(key)) {
-      parts.push(compareLeaf(key, value, field, keyPath));
+      parts.push(compareLeaf(key, value, field, keyPath, negated));
     } else {
       fail('unknownOperator', keyPath, key);
     }
   }
-  if (!disjoined) return parts.length === 1 ? parts[0] : { kind: 'and', nodes: parts };
+  if (!disjoined) return group('and', parts, negated);
   const branches =
-    parts.length === 0
-      ? alternatives
-      : [parts.length === 1 ? parts[0] : ({ kind: 'and', nodes: parts } as const), ...alternatives];
-  return branches.length === 1 ? branches[0] : { kind: 'or', nodes: branches };
+    parts.length === 0 ? alternatives : [group('and', parts, negated), ...alternatives];
+  return group('or', branches, negated);
 }
 
 /**
  * Parses a condition object, ANDing its field and group keys; a single part stands alone.
  */
-function parseWhere(input: unknown, path: string, depth: number, maxDepth: number): ConditionNode {
+function parseWhere(
+  input: unknown,
+  path: string,
+  depth: number,
+  maxDepth: number,
+  negated: boolean,
+): ConditionNode {
   if (depth > maxDepth) fail('tooDeep', path);
   if (!isPlainObject(input)) fail('invalidShape', path);
   const parts: ConditionNode[] = [];
@@ -202,26 +211,26 @@ function parseWhere(input: unknown, path: string, depth: number, maxDepth: numbe
     const keyPath = join(path, key);
     if (key === 'and' || key === 'or') {
       if (!isArray(value)) fail('invalidShape', keyPath, key);
-      const nodes = value.map((group, index) =>
-        parseWhere(group, `${keyPath}[${index}]`, depth + 1, maxDepth),
+      const nodes = value.map((entry, index) =>
+        parseWhere(entry, `${keyPath}[${index}]`, depth + 1, maxDepth, negated),
       );
-      parts.push(nodes.length === 1 ? nodes[0] : { kind: key, nodes });
+      parts.push(group(key, nodes, negated));
     } else if (key === 'not') {
-      parts.push(negate(parseWhere(value, keyPath, depth + 1, maxDepth)));
+      parts.push(parseWhere(value, keyPath, depth + 1, maxDepth, !negated));
     } else {
       const field = parseFieldPath(key) ?? fail('invalidShape', keyPath, key);
       if (isNull(value)) {
         fail('nullEquality', keyPath, key);
       } else if (isScalar(value)) {
-        parts.push({ kind: 'compare', path: field, op: 'equalsTo', value, negated: false });
+        parts.push({ kind: 'compare', path: field, op: 'equalsTo', value, negated });
       } else if (isPlainObject(value)) {
-        parts.push(parseComparison(value, field, keyPath, depth, maxDepth));
+        parts.push(parseComparison(value, field, keyPath, depth, maxDepth, negated));
       } else {
         fail('invalidShape', keyPath, key);
       }
     }
   }
-  return parts.length === 1 ? parts[0] : { kind: 'and', nodes: parts };
+  return group('and', parts, negated);
 }
 
 /**
@@ -254,7 +263,7 @@ export function parseCondition(
 ): ConditionResult {
   const maxDepth = options.maxDepth ?? 32;
   try {
-    return { ok: true, node: parseWhere(input, '', 1, maxDepth) };
+    return { ok: true, node: parseWhere(input, '', 1, maxDepth, false) };
   } catch (error) {
     if (error instanceof Failure) return { ok: false, error: error.error };
     throw error;

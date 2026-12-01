@@ -1,4 +1,4 @@
-import { deepStrictEqual, strictEqual } from 'node:assert';
+import { deepStrictEqual, ok, strictEqual } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { CompareOperator, ConditionNode } from '../../../src/utils/condition/operators.ts';
@@ -103,6 +103,16 @@ describe('parseCondition', () => {
       kind: 'or',
       nodes: [compare(['views'], 'equalsTo', 0), compare(['views'], 'atLeast', 100)],
     });
+    deepStrictEqual(node({ views: { atLeast: 1, atMost: 9, or: [{ equalsTo: 0 }] } }), {
+      kind: 'or',
+      nodes: [
+        {
+          kind: 'and',
+          nodes: [compare(['views'], 'atLeast', 1), compare(['views'], 'atMost', 9)],
+        },
+        compare(['views'], 'equalsTo', 0),
+      ],
+    });
   });
 
   it('parses bare and nested has', () => {
@@ -167,6 +177,28 @@ describe('parseCondition', () => {
     });
   });
 
+  it('folds not over every comparison part', () => {
+    deepStrictEqual(
+      node({ not: { f: { atLeast: 1, in: [2], or: [{ empty: true, has: true }] } } }),
+      {
+        kind: 'and',
+        nodes: [
+          {
+            kind: 'or',
+            nodes: [compare(['f'], 'atLeast', 1, true), compare(['f'], 'in', [2], true)],
+          },
+          {
+            kind: 'or',
+            nodes: [
+              { kind: 'empty', path: ['f'], negated: true },
+              { kind: 'has', path: ['f'], condition: null, negated: true },
+            ],
+          },
+        ],
+      },
+    );
+  });
+
   it('cancels double negation', () => {
     deepStrictEqual(node({ not: { not: { a: 1 } } }), compare(['a'], 'equalsTo', 1));
     deepStrictEqual(node({ a: { not: { not: { equalsTo: 1 } } } }), compare(['a'], 'equalsTo', 1));
@@ -177,6 +209,18 @@ describe('parseCondition', () => {
       kind: 'compare',
       path: ['publishedAt'],
       op: 'isNull',
+      negated: true,
+    });
+  });
+
+  it('leaves the body of a negated has as written', () => {
+    deepStrictEqual(node({ author: { not: { has: { a: 1, b: 2 } } } }), {
+      kind: 'has',
+      path: ['author'],
+      condition: {
+        kind: 'and',
+        nodes: [compare(['a'], 'equalsTo', 1), compare(['b'], 'equalsTo', 2)],
+      },
       negated: true,
     });
   });
@@ -282,5 +326,13 @@ describe('parseCondition', () => {
     }
     strictEqual(error(and).code, 'tooDeep');
     strictEqual(error(not).code, 'tooDeep');
+  });
+
+  it('folds stacked nots over a wide group in linear time', () => {
+    let where: unknown = { or: Array.from({ length: 100_000 }, () => ({})) };
+    for (let i = 0; i < 1000; i++) where = { not: where };
+    const start = performance.now();
+    strictEqual(parseCondition(where, { maxDepth: 2000 }).ok, true);
+    ok(performance.now() - start < 1000);
   });
 });
