@@ -16,14 +16,19 @@ const NAMED = new Map(LATIN1.map((name, i) => [name, String.fromCharCode(0xa0 + 
 
 const NAMED_ENTITY = new RegExp(`&(${LATIN1.join('|')});`, 'g');
 
-const DROPPED = /<(script|style|head|svg|template|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const DROPPED = /<(script|style|head|svg|template|noscript)\b[^>]*(?:$|>[\s\S]*?(?:<\/\1\s*>|$))/gi;
 
 const BLOCK =
-  /<\/?(?:address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tr|ul)\b[^>]*>/gi;
+  /<\/?(?:address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tr|ul)\b[^>]*(?:>|$)/gi;
 
-const CELL = /<\/?t[dh]\b[^>]*>/gi;
+const CELL = /<\/?t[dh]\b[^>]*(?:>|$)/gi;
 
-const TAG = /<[!?/]?[a-zA-Z][^>]*>|<![^>]*>|<\?[^>]*>/g;
+const TAG = /<(?:\/?[a-zA-Z]|[!?])[^>]*(?:>|$)/g;
+
+const closed =
+  (text: string) =>
+  (tag: string): string =>
+    tag.includes('>') ? text : tag;
 
 /**
  * Extracts the readable text of an HTML page or fragment, line by line, without a DOM.
@@ -41,11 +46,11 @@ const TAG = /<[!?/]?[a-zA-Z][^>]*>|<![^>]*>|<\?[^>]*>/g;
 export function htmlToText(html: string): string {
   const text = html
     .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-    .replace(DROPPED, '')
+    .replace(DROPPED, closed(''))
     .replace(/\s+/g, ' ')
-    .replace(BLOCK, '\n')
-    .replace(CELL, ' ')
-    .replace(TAG, '')
+    .replace(BLOCK, closed('\n'))
+    .replace(CELL, closed(' '))
+    .replace(TAG, closed(''))
     .replace(NAMED_ENTITY, (_, name: string) => NAMED.get(name)!);
 
   const lines = decodeXMLEntities(text)

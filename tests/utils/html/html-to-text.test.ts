@@ -1,4 +1,4 @@
-import { strictEqual } from 'node:assert';
+import { ok, strictEqual } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { htmlToText } from '../../../src/utils/index.ts';
@@ -54,6 +54,26 @@ describe('htmlToText', () => {
   it('drops an unclosed script and comment to the end', () => {
     strictEqual(htmlToText('<p>Hallo</p><script>never closed'), 'Hallo');
     strictEqual(htmlToText('Hallo<!-- open'), 'Hallo');
+  });
+
+  it('keeps a tag that never closes as written', () => {
+    const tags = ['p', 'br', 'td', 'b', '/p', '!', '!doctype', '?xml', 'script', 'style', 'svg'];
+    for (const tag of tags) {
+      strictEqual(htmlToText(`<p>a</p>b <${tag} x="1"`), `a\nb <${tag} x="1"`);
+    }
+    strictEqual(htmlToText('a <b <p <script'), 'a <b <p <script');
+    strictEqual(htmlToText('a <b <p <script>c'), 'a <b <p');
+    strictEqual(htmlToText('a <p <b>c</b'), 'a\nc</b');
+    strictEqual(htmlToText('1 < 2 <3'), '1 < 2 <3');
+  });
+
+  it('reads many unclosed tags in linear time', () => {
+    for (const tag of ['<script ', '<p ', '<td ', '<a ', '<! ', '<? ']) {
+      const text = tag.repeat(48_000).trim();
+      const started = performance.now();
+      strictEqual(htmlToText(text), text);
+      ok(performance.now() - started < 1000, tag);
+    }
   });
 
   it('returns an empty string for markup without text', () => {
