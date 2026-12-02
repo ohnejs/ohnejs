@@ -47,7 +47,7 @@ export async function generateProject(
   options: GenerateProjectOptions = {},
 ): Promise<string[]> {
   const written = (
-    await Promise.all([
+    await Promise.allSettled([
       generateLayerName(from),
       generateResolvedConfig(from),
       generateBrowserTSConfig(from),
@@ -62,7 +62,10 @@ export async function generateProject(
       generateFlows(from),
     ])
   )
-    .flat()
+    .flatMap((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    })
     .filter(isString);
   written.push(...(await generateLayerCodegen(from, { paths: options.paths })));
   await pruneCodegen(from, written);

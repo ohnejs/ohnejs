@@ -290,7 +290,11 @@ export async function dev(
    */
   async function regen(batch: Set<string> | null): Promise<void> {
     if (isNull(batch)) {
-      const written = (await Promise.all(targets.map((target) => target.regen()))).flat();
+      const settled = await Promise.allSettled(targets.map((target) => target.regen()));
+      const written = settled.flatMap((result) => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
+      });
       written.push(...(await layerCodegen.regen()));
       await pruneCodegen(from, written);
       return;

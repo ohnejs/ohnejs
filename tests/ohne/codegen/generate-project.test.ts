@@ -1,4 +1,4 @@
-import { deepStrictEqual, strictEqual } from 'node:assert';
+import { deepStrictEqual, rejects, strictEqual } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -177,6 +177,15 @@ describe('generateProject', () => {
       [join(FRAMEWORK, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', app],
       { encoding: 'utf8' },
     );
+  });
+
+  it('rejects only once every other generator has finished writing', async () => {
+    const app = makeApp('broken');
+    seed(join(app, 'collections', 'Broken.ts'), "throw new Error('broken');\n");
+    await loadLayers(app);
+
+    await rejects(generateProject(app), { message: 'broken' });
+    strictEqual(existsSync(join(app, '.ohne', 'node', 'routes.ts')), true);
   });
 
   it('returns an empty list and writes nothing when no package.json is found', async () => {
