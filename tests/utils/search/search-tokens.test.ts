@@ -1,4 +1,4 @@
-import { deepStrictEqual } from 'node:assert';
+import { deepStrictEqual, ok } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { searchTokens } from '../../../src/utils/index.ts';
@@ -105,6 +105,12 @@ describe('searchTokens', () => {
   it('keeps the first ten tokens', () => {
     const words = Array.from({ length: 12 }, (_, at) => `w${at}`);
     deepStrictEqual(searchTokens(words.join(' ')), words.slice(0, 10));
+  });
+
+  it('tokenizes a long inner punctuation run in linear time', () => {
+    const started = performance.now();
+    deepStrictEqual(searchTokens(`a${'!'.repeat(100_000)}a`), []);
+    ok(performance.now() - started < 1000);
   });
 
   it('counts the cap after dropping and deduping', () => {

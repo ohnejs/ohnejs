@@ -4,7 +4,7 @@ const MAX_TOKENS = 10;
 
 const MAX_TOKEN_BYTES = 256;
 
-const EDGES = /^(?:(?![+-]\d)[\p{P}\p{S}])+|[\p{P}\p{S}]+$/gu;
+const EDGES = /^(?:(?![+-]\d)[\p{P}\p{S}])+|(?<![\p{P}\p{S}])[\p{P}\p{S}]+$/gu;
 
 const PARTS = /(?<=^|\s)"([^"]*)"(?=\s|$)|\S+/gu;
 
