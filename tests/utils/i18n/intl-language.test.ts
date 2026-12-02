@@ -40,6 +40,14 @@ describe('intlLanguage', () => {
     strictEqual(intlLanguage('hr-HR-u-nu-latn'), 'hr');
   });
 
+  it('probes a language again once more recent ones pushed it out', (t) => {
+    strictEqual(intlLanguage('de-x-0'), 'de-x-0');
+    for (let n = 1; n <= 256; n++) intlLanguage(`de-x-${n}`);
+    const probe = t.mock.method(Intl, 'DateTimeFormat');
+    strictEqual(intlLanguage('de-x-0'), 'de-x-0');
+    strictEqual(probe.mock.callCount(), 1);
+  });
+
   it("answers `undefined` when no entry has data, leaving the engine's default", () => {
     withoutData('bs-Cyrl-BA', 'bs-Cyrl', 'bs');
     strictEqual(intlLanguage('bs-Cyrl-BA'), undefined);

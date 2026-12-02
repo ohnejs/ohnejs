@@ -1,8 +1,8 @@
-import { isUndefined } from '../is/is-undefined.ts';
-import { getOrSet } from '../map/get-or-set.ts';
+import { setCapped } from '../map/set-capped.ts';
 import { languageFallbacks } from './language-fallbacks.ts';
 
-const resolved = new Map<string, string | null>();
+const resolved = new Map<string, string | undefined>();
+const LIMIT = 256;
 const EXTENSION = /-[a-wyz0-9]-|-x-/i;
 
 /**
@@ -18,12 +18,14 @@ const EXTENSION = /-[a-wyz0-9]-|-x-/i;
  * ```
  */
 export function intlLanguage(language: string): string | undefined {
-  const tag = getOrSet(resolved, language, () => {
+  let tag = resolved.get(language);
+  if (!resolved.has(language)) {
     const base = language.split(EXTENSION, 1)[0];
     const found = languageFallbacks(base).find(hasData);
-    return isUndefined(found) ? null : found === base ? language : found;
-  });
-  return tag ?? undefined;
+    tag = found === base ? language : found;
+  }
+  setCapped(resolved, language, tag, LIMIT);
+  return tag;
 }
 
 /**
