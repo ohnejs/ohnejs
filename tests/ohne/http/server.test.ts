@@ -328,6 +328,25 @@ describe('createServer', () => {
       { trustProxy: ['10.0.0.0/8', '127.0.0.1', '::1'] },
     );
   });
+
+  it('serves nothing to a TCP peer that reset before its requests were handled', async () => {
+    const ips: string[] = [];
+    await withServer(
+      [makeRoute('GET', '/ip', () => void ips.push(useEvent().ip))],
+      async (base) => {
+        const socket = connect(Number(new URL(base).port));
+        socket.on('error', () => {});
+        await once(socket, 'connect');
+        socket.write('GET /ip HTTP/1.1\r\nHost: localhost\r\n\r\n'.repeat(3), () =>
+          socket.resetAndDestroy(),
+        );
+        await once(socket, 'close');
+        await sleep(50);
+        await (await fetch(`${base}/ip`)).text();
+      },
+    );
+    deepStrictEqual(ips, ['127.0.0.1']);
+  });
 });
 
 describe('per-route limits', () => {

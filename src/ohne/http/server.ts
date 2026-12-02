@@ -324,6 +324,12 @@ async function handle(
     req.resume();
     return;
   }
+  // A reset or closed peer has no address, and its request would pass every rate limit keyed by IP.
+  const { socket } = req;
+  if (socket.destroyed || (isUndefined(socket.remoteAddress) && !isUndefined(socket.localPort))) {
+    socket.destroy();
+    return;
+  }
   const controller = new AbortController();
   let event: Event | undefined;
   const release = gate.enter(
