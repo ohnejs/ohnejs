@@ -52,4 +52,8 @@ describe('intlLanguage', () => {
     withoutData('bs-Cyrl-BA', 'bs-Cyrl', 'bs');
     strictEqual(intlLanguage('bs-Cyrl-BA'), undefined);
   });
+
+  it('answers `undefined` for a language the engine does not support', () => {
+    strictEqual(intlLanguage('qaa-Latn'), undefined);
+  });
 });

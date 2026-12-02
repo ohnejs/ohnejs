@@ -58,6 +58,13 @@ describe('GET /intl/:language', () => {
     throws(() => handler({ params: { language } }), { status: 400 });
   });
 
+  it('responds 404 for a language the server has no data for', () => {
+    throws(() => handler({ params: { language: 'qaa' } }), {
+      status: 404,
+      message: 'No date and number data for language `qaa`',
+    });
+  });
+
   it('answers a long language tag up to 256 characters', () => {
     const language = `de-x-${'abcdefgh-'.repeat(27)}a`;
     deepStrictEqual(handler({ params: { language } }), deriveIntlData('de'));

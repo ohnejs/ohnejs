@@ -1,3 +1,4 @@
+import { isEmpty } from '../is/is-empty.ts';
 import { setCapped } from '../map/set-capped.ts';
 import { languageFallbacks } from './language-fallbacks.ts';
 
@@ -32,6 +33,7 @@ export function intlLanguage(language: string): string | undefined {
  * Whether `Intl` formats `tag` with its own data rather than CLDR root placeholders.
  */
 function hasData(tag: string): boolean {
+  if (isEmpty(Intl.DateTimeFormat.supportedLocalesOf(tag))) return false;
   const month = new Intl.DateTimeFormat(tag, { month: 'long', timeZone: 'UTC' });
   return !/^M\d{2}$/.test(month.format(Date.UTC(2024, 8, 1)));
 }

@@ -28,16 +28,7 @@ describe('amountEditText', () => {
   });
 
   it('parses back in a language the engine lacks, written with its registered separators', () => {
-    const Real = Intl.DateTimeFormat;
-    // The engine answers a tag it lacks with CLDR root month names like `M09`.
-    Intl.DateTimeFormat = function (tag: string, options?: Intl.DateTimeFormatOptions) {
-      return tag.startsWith('tlh') ? { format: () => 'M09' } : new Real(tag, options);
-    } as unknown as typeof Intl.DateTimeFormat;
-    try {
-      registerIntlData('tlh', { ...deriveIntlData('fa'), number: { decimal: '٫', group: '٬' } });
-      strictEqual(parseMinorUnits(amountEditText(123450, 2, 'tlh'), 2), 123450);
-    } finally {
-      Intl.DateTimeFormat = Real;
-    }
+    registerIntlData('tlh', { ...deriveIntlData('fa'), number: { decimal: '٫', group: '٬' } });
+    strictEqual(parseMinorUnits(amountEditText(123450, 2, 'tlh'), 2), 123450);
   });
 });
