@@ -13,6 +13,7 @@ import { translate } from '../../../ohne/http/translate.ts';
 
 const derived = new Map<string, IntlData>();
 const LIMIT = 64;
+const MAX_LENGTH = 256;
 
 /**
  * `GET /intl/:language`
@@ -23,7 +24,8 @@ const LIMIT = 64;
  * Responds `400` for a malformed language tag and `404` for a language the server has no data for either.
  */
 export default defineHandler(({ params }): IntlData => {
-  const language = canonicalizeLanguage(params.language);
+  const language =
+    params.language.length > MAX_LENGTH ? null : canonicalizeLanguage(params.language);
   if (isNull(language)) {
     throw badRequest(translate('api.messages.invalidLanguage', { language: params.language }));
   }

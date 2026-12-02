@@ -52,4 +52,14 @@ describe('GET /intl/:language', () => {
       message: 'Invalid language `en_US`',
     });
   });
+
+  it('responds 400 for a language tag over 256 characters', () => {
+    const language = `de-x${'-abcdefgh'.repeat(32)}`;
+    throws(() => handler({ params: { language } }), { status: 400 });
+  });
+
+  it('answers a long language tag up to 256 characters', () => {
+    const language = `de-x-${'abcdefgh-'.repeat(27)}a`;
+    deepStrictEqual(handler({ params: { language } }), deriveIntlData('de'));
+  });
 });
