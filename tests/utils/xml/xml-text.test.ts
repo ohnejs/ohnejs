@@ -1,4 +1,4 @@
-import { strictEqual } from 'node:assert';
+import { ok, strictEqual } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { xmlText } from '../../../src/utils/index.ts';
@@ -39,5 +39,19 @@ describe('xmlText', () => {
   it('treats the tag as a literal name', () => {
     strictEqual(xmlText('<R><a.b>x</a.b><axb>y</axb></R>', 'a.b'), 'x');
     strictEqual(xmlText('<R><axb>y</axb></R>', 'a.b'), undefined);
+  });
+
+  it('returns undefined quickly for many unclosed tags', () => {
+    const shapes = [
+      '<Key a'.repeat(10000),
+      '<Key>'.repeat(30000),
+      '<Key a="'.repeat(10000),
+      '<Key></Key'.repeat(18000),
+    ];
+    for (const xml of shapes) {
+      const start = performance.now();
+      strictEqual(xmlText(xml, 'Key'), undefined);
+      ok(performance.now() - start < 100);
+    }
   });
 });

@@ -10,6 +10,7 @@
  */
 export function elementPattern(tag: string, flags = ''): RegExp {
   const name = RegExp.escape(tag);
-  const attributes = `(?:\\s(?:[^>"'/]|"[^"]*"|'[^']*'|/(?!>))*)?`;
-  return new RegExp(`<${name}${attributes}(?:/>|>([\\s\\S]*?)</${name}\\s*>)`, flags);
+  const attributes = `(?:\\s(?:[^<>"'/]|"[^<"]*"|'[^<']*'|/(?!>))*)?`;
+  const inner = `((?:(?!<${name}[\\s/>])[\\s\\S])*?)`;
+  return new RegExp(`<${name}${attributes}(?:/>|>${inner}</${name}\\s*>)`, flags);
 }
