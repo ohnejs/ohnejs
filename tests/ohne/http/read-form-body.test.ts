@@ -36,6 +36,39 @@ describe('readFormBody', () => {
     });
   });
 
+  it('parses urlencoded pairs without `=` to empty values, dropping a leading `?`', async () => {
+    const request = new Request('http://localhost/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: '?a&&b=1&c&?d&=',
+    });
+    await runWithEvent(makeEvent(request), async () => {
+      deepStrictEqual(
+        [...(await readFormBody())],
+        [
+          ['a', ''],
+          ['b', '1'],
+          ['c', ''],
+          ['?d', ''],
+          ['', ''],
+        ],
+      );
+    });
+  });
+
+  it('parses a 1 MB urlencoded body of pairs without `=` in linear time', async () => {
+    const request = new Request('http://localhost/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'a&'.repeat(524_288),
+    });
+    await runWithEvent(makeEvent(request), async () => {
+      const start = performance.now();
+      strictEqual([...(await readFormBody())].length, 524_288);
+      ok(performance.now() - start < 2000);
+    });
+  });
+
   it('parses multipart into FormData with file parts', async () => {
     const form = new FormData();
     form.set('email', 'a@b.c');

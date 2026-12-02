@@ -33,7 +33,8 @@ export async function readFormBody(): Promise<FormData> {
 
   let form: FormData;
   try {
-    form = await new Response(bytes, { headers: { 'content-type': contentType } }).formData();
+    const body = type === 'multipart/form-data' ? bytes : withEmptyValues(bytes);
+    form = await new Response(body, { headers: { 'content-type': contentType } }).formData();
   } catch {
     throw badRequest(translate('api.body.invalidForm'));
   }
@@ -42,4 +43,32 @@ export async function readFormBody(): Promise<FormData> {
       throw badRequest(translate('api.body.containsNUL'));
   }
   return form;
+}
+
+const AMPERSAND = 0x26;
+const EQUALS = 0x3d;
+const QUESTION_MARK = 0x3f;
+
+/**
+ * Appends `=` to every non-empty urlencoded pair that lacks one, leaving the parsed entries unchanged.
+ */
+function withEmptyValues(bytes: Uint8Array): Uint8Array {
+  // The urlencoded parser takes quadratic time over pairs without `=`.
+  const out = new Uint8Array(Math.ceil(bytes.length * 1.5));
+  let length = 0;
+  let open = false;
+  let valued = false;
+  for (let index = 0; index < bytes.length; index++) {
+    const byte = bytes[index]!;
+    if (byte === AMPERSAND) {
+      if (open && !valued) out[length++] = EQUALS;
+      open = valued = false;
+    } else if (index > 0 || byte !== QUESTION_MARK) {
+      open = true;
+      valued ||= byte === EQUALS;
+    }
+    out[length++] = byte;
+  }
+  if (open && !valued) out[length++] = EQUALS;
+  return out.subarray(0, length);
 }
