@@ -29,8 +29,8 @@ import type { Proposal, Transform } from './proposals.ts';
 import { listRecords, readReach, writeReach } from '../../base/collections-api/gate.ts';
 import { queryLocales } from '../../ohne/query/locale.ts';
 import { useAIConfig } from '../config.ts';
-import { estimatedUsage, isProviderError, warnProviderError } from '../providers/provider.ts';
-import { chargeTokens, stepSignal, tokenWait } from './limits.ts';
+import { isProviderError, warnProviderError } from '../providers/provider.ts';
+import { chargeFailedCall, chargeTokens, stepSignal, tokenWait } from './limits.ts';
 
 /**
  * The values of one record's rewritable fields, `null` for a field the record leaves empty.
@@ -259,7 +259,7 @@ export function streamTransform(run: TransformRun): ReadableStream<Uint8Array> {
  * Runs one transform: sends the readable records to the model in chunks and streams what comes back.
  * `start` names how many records the proposal matched and how many the transform reaches.
  * Each chunk answers a `records` event, or a `skipped` one when the model failed it or answered badly.
- * A chunk's tokens are charged as it answers, its estimated input when it ends before.
+ * A chunk's tokens are charged as it answers, an estimate when it ends before.
  * A chunk the budget no longer admits ends the run as `limit`.
  * A chunk past `ai.limits.step` ends it as `timeout`; the client leaving ends it silently.
  * `done` counts the records rewritten and skipped.
@@ -295,7 +295,7 @@ export async function runTransform(
       try {
         completion = await provider.complete(request, deadline);
       } catch (error) {
-        await chargeTokens(user, estimatedUsage(request));
+        await chargeFailedCall(user, model, request, error);
         if (!isProviderError(error) || deadline.aborted) throw error;
         warnProviderError(model, error);
       }

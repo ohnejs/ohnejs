@@ -13,12 +13,24 @@ import {
   useRequest,
   useResponse,
 } from 'ohnejs';
-import { createPermits, createRateLimiter, isNull, isUndefined, parseDuration } from 'ohnejs/utils';
+import {
+  createPermits,
+  createRateLimiter,
+  hasKey,
+  isNull,
+  isUndefined,
+  parseDuration,
+} from 'ohnejs/utils';
 
 import type { Usage } from '../providers/provider.ts';
 
 import { useAIConfig } from '../config.ts';
-import { usageCost } from '../providers/provider.ts';
+import {
+  DEFAULT_MAX_OUTPUT,
+  estimatedUsage,
+  isProviderError,
+  usageCost,
+} from '../providers/provider.ts';
 
 declare module 'ohnejs' {
   interface Hooks {
@@ -94,6 +106,23 @@ export async function tokenWait(user: User): Promise<number> {
 export async function chargeTokens(user: User, usage: Usage): Promise<void> {
   const { tokens } = rateLimiters();
   if (tokens !== false) await tokens.charge(await limitSubject(user), usageCost(usage));
+}
+
+/**
+ * Counts a call to `model` that threw before its usage was known: its estimated input.
+ * An answer cut at the model's `maxOutput` adds that cap as output, since the provider bills it.
+ */
+export async function chargeFailedCall(
+  user: User,
+  model: string,
+  request: unknown,
+  error: unknown,
+): Promise<void> {
+  const usage = estimatedUsage(request);
+  const cut = isProviderError(error) && error.code === 'truncated';
+  const { models } = useAIConfig();
+  const cap = hasKey(models, model) ? models[model].maxOutput : undefined;
+  await chargeTokens(user, cut ? { ...usage, output: cap ?? DEFAULT_MAX_OUTPUT } : usage);
 }
 
 /**

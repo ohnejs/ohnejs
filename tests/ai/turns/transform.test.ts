@@ -59,6 +59,11 @@ interface Seen {
 const HANG = Symbol('hang');
 
 /**
+ * The answer cut at the model's output cap.
+ */
+const TRUNCATED = Symbol('truncated');
+
+/**
  * The scripted answer to a chunk, given the records the model reads; `undefined` throws a refusal.
  */
 let answer: (records: Record<string, string>[]) => unknown = () => undefined;
@@ -83,6 +88,9 @@ const provider: Provider = {
     }
     if (value === undefined) {
       return Promise.reject(providerError({ code: 'refusal', message: 'no' }));
+    }
+    if (value === TRUNCATED) {
+      return Promise.reject(providerError({ code: 'truncated', message: 'cut' }));
     }
     return Promise.resolve({
       value,
@@ -419,6 +427,16 @@ describe('readTransformRecords and runTransform', () => {
       limits: { tokens: { limit: 30, window: '1h' } },
     });
     strictEqual(records(events).length, 20);
+    deepStrictEqual(events.at(-1), { event: 'error', data: { code: 'limit' } });
+  });
+
+  it('charges a chunk cut at the output cap that cap beside its estimated input', async () => {
+    answer = () => TRUNCATED;
+    const events = await transform(everyItem(['name']), 'items', {
+      ...DATA,
+      limits: { tokens: { limit: 5000, window: '1h' } },
+    });
+    strictEqual(seen.length, 1);
     deepStrictEqual(events.at(-1), { event: 'error', data: { code: 'limit' } });
   });
 

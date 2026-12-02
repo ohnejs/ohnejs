@@ -7,9 +7,9 @@ import { hasKey, isArray, isEmpty, isString, isUndefined, uniqueArray } from 'oh
 import type { DecideAnswer, Decision, Provider } from '../providers/provider.ts';
 import type { FlowState, Turn } from '../turns/state.ts';
 
-import { addUsage, estimatedUsage } from '../providers/provider.ts';
+import { addUsage } from '../providers/provider.ts';
 import { useProvider } from '../providers/use-provider.ts';
-import { chargeTokens, tokenWait } from '../turns/limits.ts';
+import { chargeFailedCall, chargeTokens, tokenWait } from '../turns/limits.ts';
 import { nodeMessage } from '../turns/prompt.ts';
 import { usableSkill } from '../turns/skills.ts';
 import { saveTurn } from '../turns/state.ts';
@@ -113,7 +113,7 @@ export function leaveNode(flow: FlowState, id: string): void {
 /**
  * Enters the act node of the flow turn that runs next, deciding its way there through the queue.
  * Each decide node on the way is answered by its model about the typed message alone, charged, and routed.
- * The decisions of one walk share `deadline`; one that fails is charged its estimated input all the same.
+ * The decisions of one walk share `deadline`; one that fails is charged an estimate all the same.
  * The walk state is written back after each decision, so a crash loses at most one.
  * The node's message joins the transcript: its fence, and the typed message when the transcript is empty.
  * `running` is the provider the stream holds, reused when the node runs on its model.
@@ -155,12 +155,13 @@ export async function enterNode(
       return { status: 'limit' };
     }
     const request = { input: flow.input, questions: node.decide.questions };
+    const deciding = decideModel(node.decide, turn.model);
     let decision: Decision;
     try {
-      const decider = await useDecider(decideModel(node.decide, turn.model), user);
+      const decider = await useDecider(deciding, user);
       decision = await decider.decide(request, deadline);
     } catch (error) {
-      await chargeTokens(user, estimatedUsage(request));
+      await chargeFailedCall(user, deciding, request, error);
       throw error;
     }
     await chargeTokens(user, decision.usage);

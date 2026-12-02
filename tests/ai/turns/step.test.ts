@@ -15,7 +15,9 @@ import { useEnv } from '../../../src/ohne/env/use-env.ts';
 import { field } from '../../../src/ohne/fields/field.ts';
 import { useFlows } from '../../../src/ohne/flows/use-flows.ts';
 import { dispatch } from '../../../src/ohne/http/dispatch.ts';
+import { useLayers } from '../../../src/ohne/layers/use-layers.ts';
 import { usePrinter } from '../../../src/ohne/printer/use-printer.ts';
+import { useRateLimitStores } from '../../../src/ohne/rate-limit/use-rate-limit-stores.ts';
 import { parseSSE } from '../../../src/utils/sse/parse-sse.ts';
 import { call, route, signIn, syncSchema, userWith, withAI } from '../_fixture.ts';
 import { calls, readEvents, says } from '../api/ai/turns/_stand-in.ts';
@@ -274,6 +276,35 @@ describe('runStep', () => {
         await next.drain();
       },
     );
+  });
+
+  it('charges a step cut after streaming the text of every attempt as output', async () => {
+    const costs: number[] = [];
+    useRateLimitStores().register('ai-step-costs', () => ({
+      take: () => Promise.resolve(0),
+      reset: () => Promise.resolve(),
+      charge: (_key, _rate, cost) => {
+        if (cost > 0) costs.push(cost);
+        return Promise.resolve(0);
+      },
+    }));
+    const ai = { ...AI, limits: { tokens: { limit: 1_000_000, window: '1h' } } };
+    useLayers().add({
+      path: '/ai-step-test/costs',
+      input: { api: { rateLimitStore: 'ai-step-costs' }, ai },
+    });
+    try {
+      const long = partial.replace('Thinking', 'x'.repeat(4000));
+      server.answer(...Array.from({ length: 3 }, () => ({ body: partial, cut: true })));
+      await ask();
+      server.answer(...Array.from({ length: 3 }, () => ({ body: long, cut: true })));
+      await ask();
+    } finally {
+      useLayers().remove('/ai-step-test/costs');
+      useRateLimitStores().delete('ai-step-costs');
+    }
+    strictEqual(costs.length, 2);
+    strictEqual(costs[1] - costs[0], (3 * 4000) / 4 - Math.ceil((3 * 'Thinking'.length) / 4));
   });
 });
 

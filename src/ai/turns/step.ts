@@ -126,7 +126,7 @@ export function streamStep(
  * A node the token budget no longer admits closes it as `limit`.
  * A failure streams `error` with its code and closes the turn; the client leaving streams nothing.
  * A step whose turn another request closed first ends quietly, keeping that close.
- * A step that ends before `done` is charged its estimated input, since the provider bills it all the same.
+ * A step that ends before `done` is charged its estimated input and output, since the provider bills both.
  * Each step keeps its text at `texts[step - 1]` as it streams, so a failed turn keeps what was read.
  */
 export async function runStep(run: StepRun, stream: EventStream): Promise<void> {
@@ -137,6 +137,7 @@ export async function runStep(run: StepRun, stream: EventStream): Promise<void> 
   let deadline = signal;
   let request: StepRequest | undefined;
   let charged = true;
+  let streamed = 0;
   const close = async (reason: CloseReason, calls: ToolCall[] = []): Promise<void> => {
     turn.closedAt = Date.now();
     turn.reason = reason;
@@ -186,12 +187,14 @@ export async function runStep(run: StepRun, stream: EventStream): Promise<void> 
       };
       deadline = stepSignal();
       charged = false;
+      streamed = 0;
       let done: DoneEvent | undefined;
       let said = '';
       turn.texts[turn.step - 1] = said;
       for await (const event of running.provider.step(request, deadline)) {
         if (event.type === 'text') {
           said += event.text;
+          streamed += event.text.length;
           turn.texts[turn.step - 1] = said;
           send(stream, 'text', { text: event.text });
         } else if (event.type === 'retry') {
@@ -232,7 +235,9 @@ export async function runStep(run: StepRun, stream: EventStream): Promise<void> 
       return;
     }
   } catch (error) {
-    if (!charged && !isUndefined(request)) await chargeTokens(user, estimatedUsage(request));
+    if (!charged && !isUndefined(request)) {
+      await chargeTokens(user, { ...estimatedUsage(request), output: Math.ceil(streamed / 4) });
+    }
     if (signal.aborted) {
       await closeTurn(turn, 'left');
       return;
