@@ -321,5 +321,5 @@ Pass an open transaction with `use`, and the write runs inside it instead of ope
 ```ts
 await useDatabase().transaction(async (tx) => {
   await query('Posts').use(tx).create({ title: 'Hello' });
-});
+}, 'immediate');
 ```

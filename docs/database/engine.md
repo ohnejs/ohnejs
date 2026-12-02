@@ -103,7 +103,7 @@ and rolls back when it throws:
 await useDatabase().transaction(async (tx) => {
   await tx.run('UPDATE accounts SET balance = balance - ? WHERE id = ?', [100, 'a']);
   await tx.run('UPDATE accounts SET balance = balance + ? WHERE id = ?', [100, 'b']);
-});
+}, 'immediate');
 ```
 
 `tx` has `exec`, `run`, `query`, and `queryOne`. That is everything except opening a nested
@@ -118,7 +118,7 @@ import { query, useDatabase } from 'ohnejs';
 await useDatabase().transaction(async (tx) => {
   const author = await query('Authors').use(tx).createOrThrow({ name: 'Thrall' });
   await query('Posts').use(tx).createOrThrow({ title: 'For the Horde', author: author.UUID });
-});
+}, 'immediate');
 ```
 
 If the second create fails, the first rolls back with it, so the author never exists without the
