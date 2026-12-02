@@ -25,8 +25,8 @@ import { requireSession } from '../../../auth/_reauth.ts';
 export default defineHandler(
   async (): Promise<Passkey> => {
     const party = requirePasskeys();
-    const { user } = await requireSession();
     const body = await readJSONBody<{ credential?: unknown; name?: unknown } | null>();
+    const { user } = await requireSession();
     const attestation = readAttestation(body?.credential);
     const name = body?.name ?? '';
     if (!isString(name)) throw badRequest();

@@ -443,6 +443,43 @@ describe('POST /auth/passkey/register', () => {
     const credential = fakePasskey('example.com', 'https://examp1e.com').register(challenge);
     strictEqual((await browser.call(ROUTES.register, { credential })).status, 401);
   });
+
+  it('refuses a registration whose session ended while its body arrived', async () => {
+    const { browser, user } = await enrolled();
+    const json = JSON.stringify({
+      credential: fakePasskey().register(await browser.challenge(ROUTES.registerOptions)),
+    });
+    let reading = (): void => {};
+    const read = new Promise<void>((resolve) => (reading = resolve));
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const body = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          reading();
+          await released;
+          controller.enqueue(new TextEncoder().encode(json));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const request = new Request(`http://localhost${ROUTES.register.pattern}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: [...browser.cookies].map(([name, value]) => `${name}=${value}`).join('; '),
+      },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+    const pending = dispatch(ROUTES.register, request, new URL(request.url), {});
+    await read;
+    await queryUntyped('Sessions').unscoped().where({ user }).delete();
+    release();
+    strictEqual((await pending).response.status, 401);
+    strictEqual(await queryUntyped('Passkeys').where({ user }).count(), 1);
+  });
 });
 
 describe('POST /auth/reauth', () => {
