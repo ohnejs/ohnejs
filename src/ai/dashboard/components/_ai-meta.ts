@@ -1,5 +1,7 @@
 import { type DashboardCollection, dashboardMeta, type MessageData } from 'ohnejs/dashboard';
-import { isUndefined, parseRouteID } from 'ohnejs/utils';
+import { isUndefined } from 'ohnejs/utils';
+
+import { collectionSegment } from './_collection-route.ts';
 
 declare module 'ohnejs/dashboard' {
   interface DashboardMeta {
@@ -96,8 +98,6 @@ export interface AIFlowMeta {
   description: MessageData;
 }
 
-const COLLECTION_ROUTE = /^\/collections\/([^/]+)/;
-
 /**
  * The assistant off the discovery read, `undefined` while it loads or when the person has no assistant.
  * Reactive, so a palette row can appear when the read lands.
@@ -111,7 +111,7 @@ export function aiMeta(): AIMeta | undefined {
  * Reactive.
  */
 export function collectionOfRoute(route: string): DashboardCollection | undefined {
-  const segment = COLLECTION_ROUTE.exec(parseRouteID(route).path)?.[1];
+  const segment = collectionSegment(route);
   if (isUndefined(segment)) return undefined;
   return dashboardMeta()?.collections.find((collection) => collection.segment === segment);
 }

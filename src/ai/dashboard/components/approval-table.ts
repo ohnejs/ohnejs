@@ -39,8 +39,11 @@ import type { Proposal, TurnBatch } from './turn-store.ts';
 import { useAIT } from './_ai-messages.ts';
 import { collectionOfRoute } from './_ai-meta.ts';
 import { transformTable } from './_ai-transform-table.ts';
+import { approvalGroup } from './_approval-group.ts';
+import { collectionSegment } from './_collection-route.ts';
 import { recordLink } from './_record-link.ts';
 import { describeWhere, expandSet, type FilterWords } from './expand-set.ts';
+import { requestOf } from './send-queue.ts';
 import { currentTurn } from './turn-store.ts';
 
 /**
@@ -149,6 +152,7 @@ css`
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
+    overflow-wrap: anywhere;
     font-size: 1em;
     font-weight: 500;
   }
@@ -278,7 +282,12 @@ export function approvalTable(batch: () => TurnBatch, options: ApprovalTableOpti
       record: {
         label: () => t('ai.dashboard.batch.record'),
         width: '40%',
-        render: (row) => h('div', { class: foreign(row).trim() }, recordName(row, t)),
+        render: (row) =>
+          h(
+            'div',
+            { class: foreign(row).trim() },
+            recordName(row, current.proposals[row.proposal], t),
+          ),
       },
       action: {
         label: () => t('ai.dashboard.batch.action'),
@@ -320,9 +329,7 @@ export function approvalTable(batch: () => TurnBatch, options: ApprovalTableOpti
           { class: 'o-approval-header' },
           Object.values(
             groupBy(writes, ({ proposal, index }) =>
-              isUndefined(proposal.where)
-                ? `${verbOf(proposal)} ${proposal.route} ${localeOf(proposal) ?? ''}`
-                : String(index),
+              approvalGroup(proposal, index, !isUndefined(collectionOfRoute(proposal.route))),
             ),
           ).map((group = []) => {
             const indexes = group.map(({ index }) => index);
@@ -374,7 +381,7 @@ export function proposedChanges(proposal: Proposal): Child {
 
 /**
  * The header line of the writes at `indexes`: what they do to how many records of which collection.
- * Single-record writes of one kind share a line; a write by set adds its filter in words.
+ * Single-record writes of one kind to a collection share a line; a write by set adds its filter in words.
  * An error line follows when its records failed to load.
  */
 function headerLine(
@@ -391,7 +398,7 @@ function headerLine(
     (rows.value ?? []).filter((row) => indexes.includes(row.proposal)).length;
   const words = (): string => {
     if (isUndefined(collection)) {
-      return stripCodeSpans(t('ai.dashboard.batch.request', { route: proposal.route }));
+      return stripCodeSpans(t('ai.dashboard.batch.request', { route: requestOf(proposal).route }));
     }
     const head = t(`ai.dashboard.batch.${verb}`, {
       count: count(),
@@ -575,8 +582,10 @@ function changeLine(change: Change): HTMLElement {
 /**
  * The name a row shows: the record's label, or what a create or an app request is.
  */
-function recordName(row: ApprovalRow, t: AITranslate): Child {
-  if (isNull(row.collection)) return dimMark('-');
+function recordName(row: ApprovalRow, proposal: Proposal, t: AITranslate): Child {
+  if (isNull(row.collection)) {
+    return h('span', { class: 'o-approval-value' }, requestOf(proposal).route);
+  }
   if (isNull(row.UUID)) return dimMark(t('ai.dashboard.batch.newRecord'));
   return recordLink(row.collection, row.UUID, { newTab: true });
 }
@@ -638,7 +647,7 @@ function localeOf(proposal: Proposal): string | undefined {
  */
 function verbOf(proposal: Proposal): Verb {
   const { method, path } = parseRouteID(proposal.route);
-  if (!path.startsWith('/collections/')) return 'request';
+  if (isUndefined(collectionSegment(proposal.route))) return 'request';
   if (path.endsWith('/translations/copy')) return 'copyTranslations';
   if (path.endsWith('/translations')) return 'deleteTranslations';
   if (path.endsWith('/duplicate')) return 'duplicate';

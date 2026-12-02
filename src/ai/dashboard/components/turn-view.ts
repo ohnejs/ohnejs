@@ -60,6 +60,7 @@ import { recordLink } from './_record-link.ts';
 import { approvalTable, proposedChanges } from './approval-table.ts';
 import { answer, ask, decline } from './assistant.ts';
 import { searchGroups } from './search-groups.ts';
+import { requestOf } from './send-queue.ts';
 import { batchOutcome, runsUnasked, sending, turns, turnSettled } from './turn-store.ts';
 
 /**
@@ -618,7 +619,8 @@ function autoWrite(proposal: Proposal): Child {
 function readLine(proposal: Proposal, result: ReadOutcome['result'], t: AITranslate): HTMLElement {
   const collection = collectionOfRoute(proposal.route);
   if (isUndefined(collection)) {
-    return line(icon('eye'), stripCodeSpans(t('ai.dashboard.read.app', { route: proposal.route })));
+    const route = requestOf(proposal).route;
+    return line(icon('eye'), stripCodeSpans(t('ai.dashboard.read.app', { route })));
   }
   const name = translateMessage(collection.label);
   if (result.status < 200 || result.status >= 300) {
