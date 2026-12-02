@@ -1,4 +1,4 @@
-import { strictEqual } from 'node:assert';
+import { ok, strictEqual } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { xmlRoot } from '../../../src/utils/index.ts';
@@ -22,5 +22,11 @@ describe('xmlRoot', () => {
     strictEqual(xmlRoot(''), undefined);
     strictEqual(xmlRoot('not xml'), undefined);
     strictEqual(xmlRoot('<?xml version="1.0"?>'), undefined);
+  });
+
+  it('returns undefined quickly for many instructions and no element', () => {
+    const start = performance.now();
+    strictEqual(xmlRoot(`${'<?a?>'.repeat(27)}x`), undefined);
+    ok(performance.now() - start < 100);
   });
 });

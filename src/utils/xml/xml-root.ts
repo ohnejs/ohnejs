@@ -1,4 +1,4 @@
-const ROOT = /^\s*(?:<\?[\s\S]*?\?>\s*)*<([A-Za-z_][\w.:-]*)/;
+const ROOT = /^\s*(?:<\?(?:[^?]|\?(?!>))*\?>\s*)*<([A-Za-z_][\w.:-]*)/;
 
 /**
  * Returns the name of the root element of `xml`, past any `<?xml ?>` declaration and whitespace.
