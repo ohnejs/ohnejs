@@ -22,9 +22,8 @@ import {
   sending,
   settleBatch,
   turnSettled,
+  turnSignal,
 } from './turn-store.ts';
-
-const TRANSPORT: SendTransport = { api, sleep };
 
 /**
  * The longest decline note the results route takes; a longer one would refuse the whole batch.
@@ -75,12 +74,14 @@ export interface AskOptions {
 export async function ask(input: string, { skill, flow, after }: AskOptions = {}): Promise<void> {
   if (!untracked(turnSettled)) return;
   if (isUndefined(after)) clearTurns();
+  const signal = turnSignal();
+  const transport = transportOf(signal);
   openTurn(input, { skill, flow });
   const page = useRoute()?.path ?? '/';
   const model = untracked(turnModel);
   const open = (follows?: string): Promise<Response> =>
     fetchWithRetry(
-      TRANSPORT,
+      transport,
       'POST /ai/turns',
       json({
         input,
@@ -94,16 +95,17 @@ export async function ask(input: string, { skill, flow, after }: AskOptions = {}
   let response: Response;
   try {
     response = await open(after);
+    if (signal.aborted) return;
     if (response.status === 409 && !isUndefined(after)) {
       const current = currentTurn();
       if (!isUndefined(current)) replaceTurns([current]);
       response = await open();
     }
   } catch {
-    markTurn('error', 'network');
+    if (!signal.aborted) markTurn('error', 'network');
     return;
   }
-  await consume(response);
+  await consume(response, signal);
 }
 
 /**
@@ -121,21 +123,25 @@ export async function answer(
 ): Promise<void> {
   const turn = currentTurn();
   if (isUndefined(turn) || turn.id === null || pendingBatch()?.id !== batch.id) return;
+  const signal = turnSignal();
+  const transport = transportOf(signal);
   markTurn('sending');
   const limit = untracked(aiMeta)?.resultSize ?? Number.POSITIVE_INFINITY;
   let results: BatchResult[];
   try {
-    results = await sendBatch(batch, approvals, TRANSPORT, {
+    results = await sendBatch(batch, approvals, transport, {
       limit,
       onProgress: (sent, total) => {
-        sending.value = { sent, total };
+        if (!signal.aborted) sending.value = { sent, total };
       },
     });
   } catch {
+    if (signal.aborted) return;
     sending.value = null;
     markTurn('error', 'internal');
     return;
   }
+  if (signal.aborted) return;
   sending.value = null;
   const before = location.href;
   const opened: OpenOutcome | undefined = isUndefined(batch.open)
@@ -143,18 +149,19 @@ export async function answer(
     : open
       ? await openPage(batch.open)
       : 'declined';
+  if (signal.aborted) return;
   // A page the batch just opened loaded after the writes; only the one still on screen is stale.
   if (location.href === before && wrote({ ...batch, results })) markDataChanged();
   settleBatch(results, opened);
   nextStep();
   let response: Response | undefined;
   try {
-    response = await postResults(TRANSPORT, turn.id, batch.id, results, opened);
+    response = await postResults(transport, turn.id, batch.id, results, opened);
   } catch {
-    markTurn('error', 'network');
+    if (!signal.aborted) markTurn('error', 'network');
     return;
   }
-  if (!isUndefined(response)) await consume(response);
+  if (!isUndefined(response)) await consume(response, signal);
 }
 
 /**
@@ -186,17 +193,22 @@ async function openPage(path: string): Promise<OpenOutcome> {
  * Reads one step's stream into the store, then runs a batch of reads and `auto` writes without asking.
  * A refused request fails the turn with the reason its status names.
  */
-async function consume(response: Response): Promise<void> {
+async function consume(response: Response, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return;
   if (!response.ok || response.body === null) {
     markTurn('error', REASONS[response.status] ?? 'internal');
     return;
   }
   try {
-    for await (const message of parseSSE(response.body)) applyTurnEvent(message);
+    for await (const message of parseSSE(response.body)) {
+      if (signal.aborted) return;
+      applyTurnEvent(message);
+    }
   } catch {
-    markTurn('error', 'network');
+    if (!signal.aborted) markTurn('error', 'network');
     return;
   }
+  if (signal.aborted) return;
   if (currentTurn()?.status === 'streaming') markTurn('error', 'network');
   const batch = pendingBatch();
   if (!isUndefined(batch) && runsUnasked(batch)) {
@@ -213,6 +225,16 @@ async function consume(response: Response): Promise<void> {
 function wrote(batch: TurnBatch): boolean {
   const { writes } = batchOutcome(batch);
   return !isNull(writes) && writes.sent + writes.unknown > 0;
+}
+
+/**
+ * The transport of one turn's requests, every fetch and wait stopped once `signal` aborts.
+ */
+function transportOf(signal: AbortSignal): SendTransport {
+  return {
+    api: (route, init) => api(route, { ...init, signal }),
+    sleep: (ms) => sleep(ms, { signal }),
+  };
 }
 
 /**

@@ -4,7 +4,14 @@ import { isNullish, isUndefined, type Ref, ref, untracked } from 'ohnejs/utils';
 import type { Turn } from './turn-store.ts';
 
 import { decline } from './assistant.ts';
-import { pendingBatch, replaceTurns, runsUnasked, turns, turnSettled } from './turn-store.ts';
+import {
+  pendingBatch,
+  replaceTurns,
+  runsUnasked,
+  turns,
+  turnSettled,
+  turnSignal,
+} from './turn-store.ts';
 
 /**
  * How long to wait before asking again when the server could not tell whether a batch still waits.
@@ -61,15 +68,16 @@ export async function loadRecentChats(): Promise<void> {
  */
 export async function openChat(id: string): Promise<void> {
   if (!untracked(turnSettled)) return;
+  const signal = turnSignal();
   try {
-    const response = await api(`GET /ai/chats/${id}`);
+    const response = await api(`GET /ai/chats/${id}`, { signal });
     if (response.status === 404) {
       recentChats.value = recentChats.value.filter((chat) => chat.id !== id);
       return;
     }
     if (!response.ok) return;
     const { turns } = (await response.json()) as { turns: Turn[] };
-    if (!untracked(turnSettled)) return;
+    if (signal.aborted || !untracked(turnSettled)) return;
     replaceTurns(turns);
     const batch = pendingBatch();
     if (!isUndefined(batch) && runsUnasked(batch)) await decline(batch);

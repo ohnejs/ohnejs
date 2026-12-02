@@ -21,6 +21,7 @@ import {
   settleBatch,
   type Turn,
   turns,
+  turnSignal,
 } from '../../../../src/ai/dashboard/components/turn-store.ts';
 
 const event = (name: string, data: unknown): SSEMessage => ({
@@ -187,6 +188,13 @@ describe('turn store', () => {
     replaceTurns([past]);
     deepStrictEqual(turns.value, [past]);
     strictEqual(sending.value, null);
+  });
+
+  it('aborts the signal of the conversation it forgets, and starts the next on a fresh one', () => {
+    const earlier = turnSignal();
+    clearTurns();
+    strictEqual(earlier.aborted, true);
+    strictEqual(turnSignal().aborted, false);
   });
 
   it('does nothing before the first question', () => {

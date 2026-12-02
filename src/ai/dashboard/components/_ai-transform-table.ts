@@ -42,7 +42,7 @@ import { aiMeta, collectionOfRoute } from './_ai-meta.ts';
 import { currentModel } from './_ai-model-pick.ts';
 import { spinner } from './_ai-spinner.ts';
 import { recordLink } from './_record-link.ts';
-import { eventPayload } from './turn-store.ts';
+import { eventPayload, turnSignal } from './turn-store.ts';
 
 /**
  * Where a transform table belongs.
@@ -410,11 +410,12 @@ function queue(
   collection: DashboardCollection | null,
 ): void {
   const ticket = Symbol('run');
+  const conversation = turnSignal();
   state.started = true;
   state.ticket = ticket;
   state.standing.value = 'streaming';
   lane = lane.then(() =>
-    state.ticket === ticket ? run(state, options, pinned, collection) : undefined,
+    state.ticket === ticket ? run(state, options, pinned, collection, conversation) : undefined,
   );
 }
 
@@ -427,6 +428,7 @@ async function run(
   options: TransformTableOptions,
   pinned: string | undefined,
   collection: DashboardCollection | null,
+  conversation: AbortSignal,
 ): Promise<void> {
   const { rows, selected, skipped, matched, reached, standing, model } = state;
   state.started = true;
@@ -447,7 +449,7 @@ async function run(
   let response: Response;
   try {
     response = await api(`POST /ai/turns/${options.turn}/transform`, {
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, conversation]),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         batch: options.batch,

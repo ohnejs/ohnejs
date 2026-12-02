@@ -320,6 +320,8 @@ export const turns: Ref<readonly Turn[]> = ref([]);
  */
 export const sending: Ref<SendProgress | null> = ref(null);
 
+let conversation = new AbortController();
+
 /**
  * What a turn starts with beside the person's words: a skill's instructions, or a flow to walk.
  */
@@ -442,9 +444,18 @@ export function markTurn(status: TurnStatus, reason: string | null = null): void
 }
 
 /**
+ * The signal of the conversation, which `clearTurns` aborts.
+ */
+export function turnSignal(): AbortSignal {
+  return conversation.signal;
+}
+
+/**
  * Forgets the conversation.
  */
 export function clearTurns(): void {
+  conversation.abort();
+  conversation = new AbortController();
   turns.value = [];
   sending.value = null;
 }
