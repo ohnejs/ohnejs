@@ -1,3 +1,4 @@
+import { isEmpty } from '../is/is-empty.ts';
 import { isUndefined } from '../is/is-undefined.ts';
 
 /**
@@ -30,10 +31,11 @@ const CDATA_CLOSE = ']]>';
 // XML and HTML space; `\s` also spans name characters such as U+1680 and U+FEFF.
 const SPACE = ' \\t\\n\\f\\r';
 const NAME_END = `${SPACE}<>/`;
+const SELF_CLOSING = /\/$/;
 // Any name up to a delimiter, since XML starts names with more than letters, such as `、` or `⁰`.
 const TAG = new RegExp(`<([^${NAME_END}!?][^${NAME_END}]*)([^>]*)>`, 'g');
 // The lookbehind starts a match only at a space run's first character, so a run is never rescanned.
-const ATTRIBUTE = /(?<!\s)\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>`]+))?/g;
+const ATTRIBUTE = /(?<!\s)\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'<>`]+))?/g;
 
 // `<meta>` escapes to HTML when inlined and can redirect; `<base>` would rebase the host page's links.
 const FORBIDDEN_ELEMENTS = [
@@ -67,11 +69,18 @@ const SEPARATOR = ' ';
 // Any run up to a colon, since an XML prefix may hold dots, digits, and non-ASCII letters.
 const NAMESPACE_PREFIX = `(?:[^${NAME_END}="':]+:)?`;
 
-// The CSS runs to the first `<`, which must be its own close tag: markup splits text the browser joins.
-const STYLE_ELEMENT = new RegExp(
-  `<(${NAMESPACE_PREFIX}style)\\b[^>]*>([^<]*)(<\\/\\1\\s*>)?`,
+// The text must run to its own close tag: markup splits CSS and turns `<desc>` or `<title>` into HTML.
+// A `<` ends the name too, since `TAG` rebuilds `<desc<x>` as `<desc>`.
+const TEXT_ELEMENT = new RegExp(
+  `<(${NAMESPACE_PREFIX}(style|desc|title))(?=[${SPACE}/><])([^>]*)>([^<]*)(<\\/\\1\\s*>)?`,
   'gi',
 );
+
+// As an HTML parser reads tags: a letter starts the name, and only a space, `/`, or `>` ends it.
+const MARKUP_TAG = new RegExp(`<(\\/?)([a-zA-Z][^${SPACE}/>]*)[^>]*>`, 'g');
+
+// An HTML parser reads such a `<` as text, so a tag after it inside a quoted value is a real tag.
+const STRAY_LT = /<(?!\/?[a-zA-Z])/g;
 
 const FORBIDDEN_OPEN = new RegExp(
   `<[${SPACE}]*${NAMESPACE_PREFIX}(${FORBIDDEN_ELEMENTS.join('|')})\\b[^>]*>`,
@@ -134,7 +143,8 @@ const BREAKOUT_ELEMENTS = [
 ];
 
 // Open and close tags alike, since `</p>` and `</br>` break out as well.
-const BREAKOUT_TAG = new RegExp(`<\\/?(${BREAKOUT_ELEMENTS.join('|')})(?=[\\s/>])[^>]*>`, 'gi');
+// A `<` ends the name too, since `TAG` rebuilds `<p<x>` as `<p>`.
+const BREAKOUT_TAG = new RegExp(`<\\/?(${BREAKOUT_ELEMENTS.join('|')})(?=[\\s/><])[^>]*>`, 'gi');
 
 // `xml:base` rebases every relative reference in the document.
 const URL_ATTRIBUTES = new Set([
@@ -250,14 +260,20 @@ function rejectionOf(name: string, value: string): string | undefined {
  */
 function scrubAttributes(attrs: string, removed: Set<string>): string {
   let out = '';
+  let unquoted = false;
   for (const match of attrs.matchAll(ATTRIBUTE)) {
     const name = match[1];
     const raw: string | undefined = match[2];
     const rejection = rejectionOf(name.toLowerCase(), decodeAttributeValue(raw));
     if (!isUndefined(rejection)) removed.add(rejection);
-    else out += isUndefined(raw) ? ` ${name}` : ` ${name}=${raw}`;
+    else {
+      out += isUndefined(raw) ? ` ${name}` : ` ${name}=${raw}`;
+      unquoted = !isUndefined(raw) && raw[0] !== '"' && raw[0] !== "'";
+    }
   }
-  return /\/\s*$/.test(attrs) ? `${out}/` : out;
+  // An HTML parser reads a slash right after an unquoted value as part of that value.
+  if (SELF_CLOSING.test(attrs)) return unquoted ? `${out} /` : `${out}/`;
+  return out.endsWith('/') ? `${out} ` : out;
 }
 
 /**
@@ -313,6 +329,46 @@ function stripForbidden(markup: string, removed: Set<string>): string {
 }
 
 /**
+ * Drops each close tag that ends no open element and closes every element left open, up to the root's close.
+ * Any other `<` is escaped, so the result opens or closes no element of the page it is inlined into.
+ */
+function balance(markup: string): string {
+  const open: string[] = [];
+  const depth = new Map<string, number>();
+  let out = '';
+  let kept = 0;
+  let ended = false;
+  MARKUP_TAG.lastIndex = 0;
+  for (let tag = MARKUP_TAG.exec(markup); tag && !ended; tag = MARKUP_TAG.exec(markup)) {
+    const [whole, slash, name] = tag;
+    out += markup.slice(kept, tag.index).replaceAll('<', '&lt;');
+    kept = MARKUP_TAG.lastIndex;
+    const lower = name.toLowerCase();
+    if (slash === '') {
+      out += whole;
+      if (!whole.endsWith('/>')) {
+        open.push(name);
+        depth.set(lower, (depth.get(lower) ?? 0) + 1);
+      }
+    } else if (depth.get(lower)) {
+      let closed: string;
+      do {
+        const entry = open.pop()!;
+        closed = entry.toLowerCase();
+        depth.set(closed, depth.get(closed)! - 1);
+        out += `</${entry}>`;
+        // Any svg close ends the root, as at `SVG_CLOSE`, so a second pass cuts nothing more.
+        ended ||= closed === 'svg';
+      } while (closed !== lower);
+    }
+    ended ||= isEmpty(open);
+  }
+  if (!ended) out += markup.slice(kept).replaceAll('<', '&lt;');
+  while (!isEmpty(open)) out += `</${open.pop()}>`;
+  return out;
+}
+
+/**
  * Sniffs whether `text` is an SVG document: an `<svg` tag within its first 16 Ki characters.
  * A BOM, an XML declaration, comments, and a DOCTYPE ahead of the root are all tolerated.
  * Decode uploaded bytes first; the head of a binary blob simply fails the sniff.
@@ -349,11 +405,12 @@ export function isSVG(text: string): boolean {
  * - `<style>` elements and `style` attributes with `expression(`, `behavior:`, `-moz-binding:`, `@import`.
  *   Likewise a `url()` or `image-set()` pointing outside the document; CSS escapes hide neither.
  *   So does CSS holding markup or a character reference, which XML and HTML each read their own way.
+ *   Likewise a `<desc>` or `<title>` holding markup or left unclosed, which an HTML parser reads as HTML.
  * - An outside `url()` on `fill`, `stroke`, `filter`, `mask`, `clip-path`, `marker-*`, and `cursor`.
  * - Everything before `<svg>` and after `</svg>`, where `<?xml-stylesheet?>` and `<!DOCTYPE>` entities live.
  * - Comments, and CDATA wrappers, whose contents are then sanitized as markup.
  *
- * Also gone, unnamed in `removed`: a tag left open at the very end.
+ * Unnamed in `removed`: stray close tags go, open elements are closed, and a stray `<` is escaped.
  *
  * Text in, text out: decode uploaded bytes with `decodeText` first.
  * An input without an `<svg>` element yields `''` and nothing removed.
@@ -391,19 +448,25 @@ export function sanitizeSVG(svg: string): SanitizedSVG {
   if (close) out = out.slice(0, close.index + close[0].length);
 
   // A removed element can take the `>` an unfinished tag before it borrowed, leaving that tag open again.
-  out = withoutDanglingTag(stripForbidden(out, removed));
-  out = withoutDanglingTag(
-    out.replace(STYLE_ELEMENT, (match, _, css: string, close: string | undefined) => {
-      if (!isUndefined(close) && !hasDangerousCSS(css)) return match;
-      removed.add('style');
-      return SEPARATOR;
-    }),
-  );
+  out = withoutDanglingTag(stripForbidden(out, removed)).replace(STRAY_LT, '&lt;');
+  // Before the text elements, since removing a breakout tag can take the `>` of an approved open tag.
   out = withoutDanglingTag(
     out.replace(BREAKOUT_TAG, (_, name: string) => {
       removed.add(name.toLowerCase());
       return SEPARATOR;
     }),
+  );
+  out = withoutDanglingTag(
+    out.replace(
+      TEXT_ELEMENT,
+      (match, _, name: string, attrs: string, text: string, close?: string) => {
+        const local = name.toLowerCase();
+        if (SELF_CLOSING.test(attrs)) return match;
+        if (!isUndefined(close) && (local !== 'style' || !hasDangerousCSS(text))) return match;
+        removed.add(local);
+        return SEPARATOR;
+      },
+    ),
   );
   out = out.replace(TAG, (_, name: string, attrs: string) => {
     const local = name.slice(name.lastIndexOf(':') + 1).toLowerCase();
@@ -412,5 +475,5 @@ export function sanitizeSVG(svg: string): SanitizedSVG {
     return SEPARATOR;
   });
 
-  return { svg: out, removed: [...removed].sort() };
+  return { svg: balance(out), removed: [...removed].sort() };
 }

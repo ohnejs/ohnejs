@@ -132,8 +132,8 @@ describe('sanitizeSVG', () => {
     const { svg, removed } = sanitizeSVG(
       '<svg><desc><rect srcdoc="&lt;script&gt;Thrall()&lt;/script&gt;"/></desc></svg>',
     );
-    strictEqual(svg, '<svg><desc><rect/></desc></svg>');
-    deepStrictEqual(removed, ['srcdoc']);
+    strictEqual(svg, '<svg> <rect/></svg>');
+    deepStrictEqual(removed, ['desc', 'srcdoc']);
 
     const breakout = sanitizeSVG(
       '<svg><p></p><iframe SRCDOC="&lt;script&gt;Thrall()&lt;/script&gt;"></iframe></svg>',
@@ -282,7 +282,7 @@ describe('sanitizeSVG', () => {
         sanitizeSVG(
           `<svg><${prefix}:style>@import url(https://example.com/x.css);</${prefix}:style></svg>`,
         ).svg,
-        /style|@import/i,
+        /<[^>]*style/i,
         prefix,
       );
     }
@@ -319,12 +319,21 @@ describe('sanitizeSVG', () => {
   });
 
   it('keeps a plain style element closed by its own tag', () => {
-    for (const input of [
-      '<svg><style type="text/css">.jaina > rect{fill:red}</style ><rect/></svg>',
-      '<svg><STYLE>rect{fill:url(#Thrall)}</style></svg>',
-      '<svg><svg:style>rect{fill:red}</svg:style></svg>',
+    for (const [input, svg] of [
+      [
+        '<svg><style type="text/css">.jaina > rect{fill:red}</style ><rect/></svg>',
+        '<svg><style type="text/css">.jaina > rect{fill:red}</style><rect/></svg>',
+      ],
+      [
+        '<svg><STYLE>rect{fill:url(#Thrall)}</style></svg>',
+        '<svg><STYLE>rect{fill:url(#Thrall)}</STYLE></svg>',
+      ],
+      [
+        '<svg><svg:style>rect{fill:red}</svg:style></svg>',
+        '<svg><svg:style>rect{fill:red}</svg:style></svg>',
+      ],
     ]) {
-      deepStrictEqual(sanitizeSVG(input), { svg: input, removed: [] }, input);
+      deepStrictEqual(sanitizeSVG(input), { svg, removed: [] }, input);
     }
   });
 
@@ -394,7 +403,7 @@ describe('sanitizeSVG', () => {
     const { svg, removed } = sanitizeSVG('<svg><!-- <script>alert(1)</script> --><rect/></svg>');
     strictEqual(svg, '<svg><rect/></svg>');
     deepStrictEqual(removed, ['comment']);
-    strictEqual(sanitizeSVG('<svg><rect/><!--<script>alert(1)</script>').svg, '<svg><rect/>');
+    strictEqual(sanitizeSVG('<svg><rect/><!--<script>alert(1)</script>').svg, '<svg><rect/></svg>');
   });
 
   it('locates the root outside comments', () => {
@@ -420,7 +429,7 @@ describe('sanitizeSVG', () => {
   it('scrubs attributes on every element, whatever its name', () => {
     doesNotMatch(
       sanitizeSVG('<svg><_x onload="alert(1)"/><ü onload="alert(1)"/></svg>').svg,
-      /onload/i,
+      /<[^>]*onload/i,
     );
     strictEqual(
       sanitizeSVG('<svg><svg:rect onload="x" fill="red"/></svg>').svg,
@@ -436,29 +445,151 @@ describe('sanitizeSVG', () => {
   });
 
   it('drops a tag left open at the end, which inline markup would close', () => {
-    strictEqual(sanitizeSVG('<svg><rect/><svg onload=alert(1) ').svg, '<svg><rect/>');
+    strictEqual(sanitizeSVG('<svg><rect/><svg onload=alert(1) ').svg, '<svg><rect/></svg>');
     strictEqual(
       sanitizeSVG('<svg><set attributeName="href" to="javascript:alert(1)"').svg,
-      '<svg>',
+      '<svg></svg>',
     );
-    strictEqual(sanitizeSVG('<svg><text>1 < 2').svg, '<svg><text>1 ');
+    strictEqual(sanitizeSVG('<svg><text>1 < 2').svg, '<svg><text>1 </text></svg>');
     deepStrictEqual(sanitizeSVG('<svg onload="alert(1)"'), { svg: '', removed: [] });
   });
 
   it('drops a tag a removed element leaves open', () => {
     const { svg, removed } = sanitizeSVG('<svg><rect onload=alert(1) <set>');
-    strictEqual(svg, '<svg>');
+    strictEqual(svg, '<svg></svg>');
     deepStrictEqual(removed, ['set']);
     strictEqual(
       sanitizeSVG('<svg><a onclick=x <style>@import url(//example.com/x.css)</style>').svg,
-      '<svg>',
+      '<svg></svg>',
     );
   });
 
-  it('leaves a CDATA section that never closes in place', () => {
+  it('escapes a CDATA section that never closes and a comment that removal opens', () => {
     const { svg, removed } = sanitizeSVG('<svg><![CDATA[a]]><![CDATA[<rect/></svg>');
-    strictEqual(svg, '<svg>a<![CDATA[<rect/></svg>');
+    strictEqual(svg, '<svg>a&lt;![CDATA[<rect/></svg>');
     deepStrictEqual(removed, ['cdata']);
+    strictEqual(sanitizeSVG('<svg><!<!---->--><rect/></svg>').svg, '<svg>&lt;!--><rect/></svg>');
+  });
+
+  it('ends the result at a self-closing root', () => {
+    deepStrictEqual(sanitizeSVG('<svg/><textarea>'), { svg: '<svg/>', removed: [] });
+  });
+
+  it('drops close tags that end no open element', () => {
+    deepStrictEqual(sanitizeSVG('<svg><g></figure></g></a><rect/></svg>'), {
+      svg: '<svg><g></g><rect/></svg>',
+      removed: [],
+    });
+  });
+
+  it('removes a desc or title element holding markup or left unclosed', () => {
+    const desc = sanitizeSVG('<svg><desc><textarea></desc><rect/></svg>');
+    strictEqual(desc.svg, '<svg> <textarea><rect/></textarea></svg>');
+    deepStrictEqual(desc.removed, ['desc']);
+    deepStrictEqual(sanitizeSVG('<svg><title>Thrall'), { svg: '<svg> </svg>', removed: ['title'] });
+
+    const plain = '<svg><title>Thrall &amp; Jaina</title><desc>Orgrimmar</desc></svg>';
+    deepStrictEqual(sanitizeSVG(plain), { svg: plain, removed: [] });
+  });
+
+  it('writes a self-closing slash apart from an unquoted value, which would take it in', () => {
+    for (const [input, svg] of [
+      [
+        '<svg><desc x=a/></desc><plaintext></svg>',
+        '<svg><desc x=a/ /><plaintext></plaintext></svg>',
+      ],
+      [
+        '<svg><title x=a/></title><textarea></svg>',
+        '<svg><title x=a/ /><textarea></textarea></svg>',
+      ],
+      ['<svg x=a/><rect/></svg>', '<svg x=a/ />'],
+      ['<svg><g x=a/ ><rect/></g></svg>', '<svg><g x=a/ ><rect/></g></svg>'],
+      ['<svg><desc/><plaintext></svg>', '<svg><desc/><plaintext></plaintext></svg>'],
+    ]) {
+      deepStrictEqual(sanitizeSVG(input), { svg, removed: [] }, input);
+    }
+  });
+
+  it('ends a desc, title, or breakout name at a `<`, as the tag pass does', () => {
+    for (const [input, name, inner] of [
+      ['<svg><desc<x><plaintext></desc></svg>', 'desc', 'plaintext'],
+      ['<svg><title<x><textarea>', 'title', 'textarea'],
+      ['<svg><p<x><plaintext></svg>', 'p', 'plaintext'],
+      ['<svg><img<x src=x><plaintext></svg>', 'img', 'plaintext'],
+    ]) {
+      const svg = `<svg> <${inner}></${inner}></svg>`;
+      deepStrictEqual(sanitizeSVG(input), { svg, removed: [name] }, input);
+    }
+  });
+
+  it('removes breakout tags before a text element whose open tag one hides in', () => {
+    deepStrictEqual(sanitizeSVG('<svg><desc x="<b y=">hi</desc><plaintext></svg>'), {
+      svg: '<svg> <plaintext></plaintext></svg>',
+      removed: ['b', 'desc'],
+    });
+    deepStrictEqual(
+      sanitizeSVG(
+        '<svg><style x="<b y=">a{}</style>@import url(//evil.example/x.css);</style></svg>',
+      ),
+      { svg: '<svg> </svg>', removed: ['b', 'style'] },
+    );
+  });
+
+  it('scrubs a tag inside a quoted value after a `<` an HTML parser reads as text', () => {
+    for (const input of [
+      `<svg><@ x="a<image href=x onerror=document.title='Thrall' b"></svg>`,
+      `<svg><" x="<image href=x onerror=document.title='Thrall' b"></svg>`,
+      `<svg><1 x="<svg onload=document.title='Thrall' b"></svg>`,
+      `<svg><、 x="<image href=x onerror=document.title='Thrall' b"></svg>`,
+      `<svg></@ x="<image href=x onerror=document.title='Thrall' b"></svg>`,
+    ]) {
+      const { svg, removed } = sanitizeSVG(input);
+      doesNotMatch(svg, /onerror|onload/i, input);
+      deepStrictEqual(removed, ['on*'], input);
+    }
+  });
+
+  it('leaves its own output unchanged', () => {
+    for (const input of [
+      '<svg/><textarea>',
+      '<svg><g></figure></g></a><rect/></svg>',
+      '<svg><desc><textarea></desc><rect/></svg>',
+      '<svg><![CDATA[<rect/></svg>',
+      '<svg><!<!---->--><rect/></svg>',
+      '<svg><g><text>1 < 2',
+      '<svg><desc x=a/></desc><plaintext></svg>',
+      '<svg><title x=a/></title><textarea></svg>',
+      '<svg x=a/><rect/></svg>',
+      '<svg><a href=foo/><rect/></svg>',
+      '<svg><desc<x><plaintext></desc></svg>',
+      '<svg><title<x><textarea>',
+      '<svg><p<x><plaintext></svg>',
+      '<svg><img<x src=x><plaintext></svg>',
+      '<svg><desc x="<b y=">hi</desc><plaintext></svg>',
+      '<svg><style x="<b y=">a{}</style>@import url(//evil.example/x.css);</style></svg>',
+      '<svg><g><svg></g><circle/>',
+      `<svg><@ x="a<image href=x onerror=document.title='Thrall' b"></svg>`,
+      `<svg><" x="<image href=x onerror=document.title='Thrall' b"></svg>`,
+      `<svg><1 x="<svg onload=document.title='Thrall' b"></svg>`,
+      `<svg><、 x="<image href=x onerror=document.title='Thrall' b"></svg>`,
+      `<svg></@ x="<image href=x onerror=document.title='Thrall' b"></svg>`,
+    ]) {
+      const { svg } = sanitizeSVG(input);
+      strictEqual(sanitizeSVG(svg).svg, svg, input);
+    }
+  });
+
+  it('stays linear on deep nesting and stray close tags', () => {
+    const depth = 128 * 1024;
+    for (const input of [
+      `<svg>${'<g>'.repeat(depth)}${'</a>'.repeat(depth)}</svg>`,
+      `<svg>${'<g><G>'.repeat(depth / 2)}${'</g>'.repeat(depth / 2)}`,
+    ]) {
+      const started = performance.now();
+      sanitizeSVG(input);
+      const elapsed = performance.now() - started;
+      ok(elapsed < 1000, `${input.slice(0, 16)}: ${Math.round(elapsed)} ms`);
+    }
   });
 
   it('stays linear on markup built to backtrack', () => {
@@ -516,13 +647,13 @@ describe('sanitizeSVG', () => {
     }
   });
 
-  it('scrubs attributes on elements whose name starts with a non-letter XML allows', () => {
+  it('turns an element whose name starts with a non-letter into text, as an HTML parser reads it', () => {
     for (const prefix of ['、', '⁰', '\u200c', '\u1680', '\ufeff']) {
-      const { svg, removed } = sanitizeSVG(
+      const { svg } = sanitizeSVG(
         `<svg xmlns="http://www.w3.org/2000/svg"><${prefix}:a xmlns:${prefix}="http://www.w3.org/2000/svg" onload="Thrall()" href="javascript:alert(1)"/></svg>`,
       );
-      doesNotMatch(svg, /onload|javascript:/i, prefix);
-      deepStrictEqual(removed, ['href', 'on*'], prefix);
+      doesNotMatch(svg, /<[^>]*(?:onload|javascript:)/i, prefix);
+      ok(svg.includes(`&lt;${prefix}:a`), prefix);
     }
   });
 
@@ -543,7 +674,7 @@ describe('sanitizeSVG', () => {
   it('ends the root at every closing tag an HTML parser reads as the svg end', () => {
     for (const close of ['</svg x>', '</svg/>', '</SVG >']) {
       const { svg } = sanitizeSVG(`<svg><rect/>${close}<img src=x onerror="Thrall()">`);
-      strictEqual(svg, `<svg><rect/>${close}`, close);
+      strictEqual(svg, '<svg><rect/></svg>', close);
     }
   });
 
