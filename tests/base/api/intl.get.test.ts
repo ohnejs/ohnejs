@@ -1,4 +1,4 @@
-import { deepStrictEqual, strictEqual, throws } from 'node:assert';
+import { deepStrictEqual, notStrictEqual, strictEqual, throws } from 'node:assert';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +36,14 @@ describe('GET /intl/:language', () => {
 
   it('derives once per language', () => {
     strictEqual(handler({ params: { language: 'de' } }), handler({ params: { language: 'de' } }));
+  });
+
+  it('derives a language again once more recent ones pushed it out', () => {
+    const first = handler({ params: { language: 'de-x-0' } });
+    for (let n = 1; n <= 64; n++) handler({ params: { language: `de-x-${n}` } });
+    const again = handler({ params: { language: 'de-x-0' } });
+    notStrictEqual(again, first);
+    deepStrictEqual(again, first);
   });
 
   it('responds 400 for a malformed language tag', () => {

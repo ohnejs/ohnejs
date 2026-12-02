@@ -2,16 +2,17 @@ import { badRequest, defineHandler, notFound } from 'ohnejs';
 import {
   canonicalizeLanguage,
   deriveIntlData,
-  getOrSet,
   type IntlData,
   intlLanguage,
   isNull,
   isUndefined,
+  setCapped,
 } from 'ohnejs/utils';
 
 import { translate } from '../../../ohne/http/translate.ts';
 
 const derived = new Map<string, IntlData>();
+const LIMIT = 64;
 
 /**
  * `GET /intl/:language`
@@ -28,5 +29,7 @@ export default defineHandler(({ params }): IntlData => {
   }
   const tag = intlLanguage(language);
   if (isUndefined(tag)) throw notFound(translate('api.intl.unknownLanguage', { language }));
-  return getOrSet(derived, tag, () => deriveIntlData(tag));
+  const data = derived.get(tag) ?? deriveIntlData(tag);
+  setCapped(derived, tag, data, LIMIT);
+  return data;
 });
