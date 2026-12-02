@@ -3,6 +3,8 @@ import { canonicalizeLanguage, isEmpty, isNull, resolveCatalog } from 'ohnejs/ut
 
 import { translate } from '../../../../ohne/http/translate.ts';
 
+const MAX_LENGTH = 256;
+
 /**
  * `GET /messages/:group/:language`
  *
@@ -15,7 +17,8 @@ import { translate } from '../../../../ohne/http/translate.ts';
  */
 export default defineHandler(
   ({ params }): Record<string, { template: string; language: string }> => {
-    const language = canonicalizeLanguage(params.language);
+    const language =
+      params.language.length > MAX_LENGTH ? null : canonicalizeLanguage(params.language);
     if (isNull(language))
       throw badRequest(translate('api.messages.invalidLanguage', { language: params.language }));
 

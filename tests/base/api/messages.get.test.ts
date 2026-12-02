@@ -95,4 +95,18 @@ describe('GET /messages/:group/:language', () => {
       message: 'Invalid language `en_US`',
     });
   });
+
+  it('responds 400 for a language tag over 256 characters', async () => {
+    await setup({ en: { 'field.required': 'Required' } });
+    const language = `en-x${'-abcdefgh'.repeat(32)}`;
+    throws(() => handler({ params: { group: 'field', language } }), { status: 400 });
+  });
+
+  it('answers a long language tag up to 256 characters', async () => {
+    await setup({ en: { 'field.required': 'Required' } });
+    const language = `en-x-${'abcdefgh-'.repeat(27)}a`;
+    deepStrictEqual(handler({ params: { group: 'field', language } }), {
+      'field.required': { template: 'Required', language: 'en' },
+    });
+  });
 });
