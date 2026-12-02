@@ -6,7 +6,7 @@ import {
   queryUntyped,
   readJSONBody,
   unauthorized,
-  useDatabase,
+  useDialect,
 } from 'ohnejs';
 import { isNull, isString, isUndefined, normalizeEmail } from 'ohnejs/utils';
 import { passwordNeedsRehash, verifyPassword } from 'ohnejs/utils/crypto';
@@ -14,13 +14,15 @@ import { passwordNeedsRehash, verifyPassword } from 'ohnejs/utils/crypto';
 import type { CredentialRejection, User } from '../../auth/types.ts';
 
 import { translate } from '../../../ohne/http/translate.ts';
+import { runWrite } from '../../../ohne/query/write/run-write.ts';
+import { stillPassword, storedPassword } from '../../auth/_check-password.ts';
 import { enforceLoginRateLimit } from '../../auth/_login-rate-limit.ts';
+import { openSession } from '../../auth/_open-session.ts';
 import { acquirePasswordPermit } from '../../auth/_password-permits.ts';
 import { passwordRehashes } from '../../auth/_sessions.ts';
 import { userColumns } from '../../auth/_user.ts';
 import { accountLayout } from '../../auth/account-layout.ts';
 import { useAuthConfig } from '../../auth/config.ts';
-import { createSession } from '../../auth/create-session.ts';
 import { dummyVerify } from '../../auth/dummy-verify.ts';
 import { toUser } from '../../auth/to-user.ts';
 
@@ -59,16 +61,24 @@ export default defineHandler(
       await applyHook('auth:credential-rejected', verdict.rejected);
       throw unauthorized(translate('auth.invalidCredentials'));
     }
-    const { user } = verdict;
+    const { user, hash } = verdict;
 
-    await createSession(user.UUID, { method: 'password', remember });
+    await openSession(user.UUID, { method: 'password', remember }, async () => {
+      if (await stillPassword(user.UUID, password, hash)) return;
+      await applyHook('auth:credential-rejected', {
+        method: 'password',
+        email: normalizeEmail(email),
+        user: user.UUID,
+      });
+      throw unauthorized(translate('auth.invalidCredentials'));
+    });
     return toUser(user, await accountLayout(toUser(user)));
   },
   { maxBodySize: '4kb' },
 );
 
 /**
- * The user `email` names, once `password` matches, rehashed when its stored cost is outdated.
+ * The user `email` names and its stored hash once `password` matches, rehashed when its cost is outdated.
  * A refusal resolves what `auth:credential-rejected` receives, so the hook runs after the permit is back.
  * An unknown email or a user without a password spends a `dummyVerify`, so it takes as long as a wrong one.
  */
@@ -76,7 +86,8 @@ async function verifyCredentials(
   email: string,
   password: string,
 ): Promise<
-  { user: Record<string, unknown> & { UUID: string } } | { rejected: CredentialRejection }
+  | { user: Record<string, unknown> & { UUID: string }; hash: string }
+  | { rejected: CredentialRejection }
 > {
   const address = normalizeEmail(email);
   const user = (await queryUntyped('Users')
@@ -98,11 +109,20 @@ async function verifyCredentials(
     return { rejected: { method: 'password', email: address, user: user.UUID } };
   }
 
-  if (passwordNeedsRehash(user.password, useAuthConfig().password)) {
-    await useDatabase().transaction(async (tx) => {
+  if (!passwordNeedsRehash(user.password, useAuthConfig().password))
+    return { user, hash: user.password };
+  const { UUID, password: verified } = user;
+  const rehashed = await runWrite(
+    useDialect(),
+    undefined,
+    () => false,
+    async (tx) => {
+      if ((await storedPassword(UUID, tx)) !== verified) return verified;
       passwordRehashes.add(tx);
-      await queryUntyped('Users').use(tx).where({ UUID: user.UUID }).update({ password });
-    });
-  }
-  return { user };
+      await queryUntyped('Users').use(tx).where({ UUID }).update({ password });
+      return (await storedPassword(UUID, tx)) ?? verified;
+    },
+    () => undefined,
+  );
+  return { user, hash: rehashed };
 }

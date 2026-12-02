@@ -1,12 +1,6 @@
-import { applyHook, queryUntyped } from 'ohnejs';
-import { isBoolean } from 'ohnejs/utils';
-import { randomToken } from 'ohnejs/utils/crypto';
-
 import type { SignIn } from './types.ts';
 
-import { writeSessionCookie } from './_cookie.ts';
-import { sessionLifetime } from './_lifetime.ts';
-import { hashSessionToken } from './_token.ts';
+import { openSession } from './_open-session.ts';
 
 /**
  * How a session opens, for `createSession`.
@@ -57,31 +51,5 @@ export async function createSession(
   user: string,
   options: CreateSessionOptions | boolean = {},
 ): Promise<string> {
-  const {
-    method = 'custom',
-    remember = true,
-    multiFactor = false,
-  } = isBoolean(options) ? { remember: options } : options;
-  const token = randomToken(32);
-  const now = Date.now();
-  const lifetime = sessionLifetime(remember);
-  await queryUntyped('Sessions')
-    .unscoped()
-    .where({ expiresAt: { atMost: now } })
-    .delete();
-  const { UUID } = await queryUntyped('Sessions')
-    .unscoped()
-    .createOrThrow({
-      user,
-      tokenHash: hashSessionToken(token),
-      expiresAt: now + lifetime,
-      verifiedAt: now,
-    });
-  const session = UUID as string;
-  await applyHook('auth:signed-in', { user, session, method, multiFactor }).catch(async (error) => {
-    await queryUntyped('Sessions').unscoped().where({ UUID: session }).delete();
-    throw error;
-  });
-  writeSessionCookie(token, remember ? lifetime : undefined);
-  return session;
+  return openSession(user, options);
 }

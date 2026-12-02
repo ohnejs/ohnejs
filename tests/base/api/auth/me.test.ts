@@ -2,6 +2,7 @@ import { deepStrictEqual, strictEqual } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { User } from '../../../../src/base/auth/types.ts';
+import type { SQLParams } from '../../../../src/ohne/database/adapter.ts';
 import type { AnyHandler, Route } from '../../../../src/ohne/routes/route.ts';
 
 import loginHandler from '../../../../src/base/api/auth/login.post.ts';
@@ -17,6 +18,7 @@ import passwordField from '../../../../src/base/fields/password.ts';
 import rolesField from '../../../../src/base/fields/roles.ts';
 import timezoneField from '../../../../src/base/fields/timezone.ts';
 import { useCollections } from '../../../../src/ohne/collections/use-collections.ts';
+import { collectionTableName } from '../../../../src/ohne/database/naming/table-names.ts';
 import { buildDesiredSchema } from '../../../../src/ohne/database/schema/desired.ts';
 import { syncDatabase } from '../../../../src/ohne/database/schema/sync.ts';
 import { registerDatabase, registerDialect } from '../../../../src/ohne/database/use-database.ts';
@@ -29,7 +31,9 @@ import { DEFAULTS } from '../../../../src/ohne/layers/config.ts';
 import { useLayers } from '../../../../src/ohne/layers/use-layers.ts';
 import { useMessages } from '../../../../src/ohne/messages/use-messages.ts';
 import { usePrinter } from '../../../../src/ohne/printer/use-printer.ts';
+import { clearQueryMetadata } from '../../../../src/ohne/query/metadata.ts';
 import { queryUntyped } from '../../../../src/ohne/query/query.ts';
+import { hashPassword } from '../../../../src/utils/crypto/index.ts';
 import { jsonClone } from '../../../../src/utils/index.ts';
 import { connectTest, dialect } from '../../../_dialect.ts';
 
@@ -71,8 +75,21 @@ useCollections().register('Users', {
 useCollections().register('Sessions', { name: 'Sessions', collection: SessionsCollection });
 
 const db = await connectTest();
+let afterRead: ((sql: string, params?: SQLParams) => Promise<void>) | undefined;
 registerDialect(dialect);
-registerDatabase(db);
+registerDatabase(
+  new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (key !== 'query' && key !== 'queryOne') return value.bind(target);
+      return async (sql: string, params?: SQLParams) => {
+        const rows = await value.call(target, sql, params);
+        await afterRead?.(sql, params);
+        return rows;
+      };
+    },
+  }),
+);
 await syncDatabase(db, dialect, {
   desired: buildDesiredSchema(useCollections(), useFields() as never),
 });
@@ -384,5 +401,102 @@ describe('PATCH /auth/me', () => {
     } finally {
       useHooks().delete('auth:account-layout');
     }
+  });
+
+  describe('racing another password write', () => {
+    async function userOf(email: string): Promise<string> {
+      const row = await queryUntyped('Users').where({ email }).findFirst();
+      return row?.UUID as string;
+    }
+
+    function holdCurrentPasswordCheck(UUID: string): {
+      reached: Promise<void>;
+      resume: () => void;
+    } {
+      let resume!: () => void;
+      let reach!: () => void;
+      const reached = new Promise<void>((resolve) => (reach = resolve));
+      const held = new Promise<void>((resolve) => (resume = resolve));
+      afterRead = async (sql, params) => {
+        if (!sql.includes('"password"') || sql.includes('"email"')) return;
+        if (!JSON.stringify(params).includes(UUID)) return;
+        afterRead = undefined;
+        reach();
+        await held;
+      };
+      return { reached, resume };
+    }
+
+    it('refuses a new password once a reset replaced the current one it checked', async () => {
+      const email = 'raced-reset@example.com';
+      const cookie = await signIn(email, 'old horse');
+      const UUID = await userOf(email);
+      const { reached, resume } = holdCurrentPasswordCheck(UUID);
+
+      const changing = patch(cookie, { password: 'new horse', currentPassword: 'old horse' });
+      await reached;
+      await queryUntyped('Users').where({ UUID }).updateOrThrow({ password: 'reset horse' });
+      resume();
+
+      deepStrictEqual(await errorsOf(await changing), {
+        currentPassword: 'auth.incorrectPassword',
+      });
+      strictEqual(
+        (await call(ROUTES.login, { json: { email, password: 'new horse' } })).status,
+        401,
+      );
+      const reset = { email, password: 'reset horse' };
+      strictEqual((await call(ROUTES.login, { json: reset })).status, 200);
+    });
+
+    it('changes the password while a sign-in rehashes the current one', async () => {
+      const email = 'raced-rehash@example.com';
+      const cookie = await signIn(email, 'old horse');
+      const UUID = await userOf(email);
+      await db.run(`UPDATE "${collectionTableName('Users')}" SET "password" = ? WHERE "UUID" = ?`, [
+        await hashPassword('old horse', { cost: 512 }),
+        UUID,
+      ]);
+      const { reached, resume } = holdCurrentPasswordCheck(UUID);
+
+      const changing = patch(cookie, { password: 'new horse', currentPassword: 'old horse' });
+      await reached;
+      const old = { email, password: 'old horse' };
+      strictEqual((await call(ROUTES.login, { json: old })).status, 200);
+      resume();
+
+      strictEqual((await changing).status, 200);
+      strictEqual(
+        (await call(ROUTES.login, { json: { email, password: 'new horse' } })).status,
+        200,
+      );
+    });
+
+    it('changes a password stored through a wrapping field type', async () => {
+      useFields().register('password', {
+        name: 'password',
+        fieldType: {
+          ...passwordField,
+          serialize: async (value, context) =>
+            `wrapped:${await passwordField.serialize!(value, context)}`,
+          deserialize: (value) => (value as string).slice('wrapped:'.length),
+        },
+      });
+      clearQueryMetadata();
+      try {
+        const email = 'wrapped@example.com';
+        const cookie = await signIn(email, 'old horse');
+        const changed = await patch(cookie, {
+          password: 'new horse',
+          currentPassword: 'old horse',
+        });
+        strictEqual(changed.status, 200);
+        const login = { email, password: 'new horse' };
+        strictEqual((await call(ROUTES.login, { json: login })).status, 200);
+      } finally {
+        useFields().register('password', { name: 'password', fieldType: passwordField });
+        clearQueryMetadata();
+      }
+    });
   });
 });

@@ -4,6 +4,7 @@ import { deepStrictEqual, ok, strictEqual } from 'node:assert';
 import { once } from 'node:events';
 import { describe, it } from 'node:test';
 
+import type { SQLParams } from '../../../../src/ohne/database/adapter.ts';
 import type { AnyHandler, Route } from '../../../../src/ohne/routes/route.ts';
 
 import loginHandler from '../../../../src/base/api/auth/login.post.ts';
@@ -20,12 +21,15 @@ import { buildDesiredSchema } from '../../../../src/ohne/database/schema/desired
 import { syncDatabase } from '../../../../src/ohne/database/schema/sync.ts';
 import { registerDatabase, registerDialect } from '../../../../src/ohne/database/use-database.ts';
 import { useFields } from '../../../../src/ohne/fields/use-fields.ts';
+import { hook } from '../../../../src/ohne/hooks/hook.ts';
+import { useHooks } from '../../../../src/ohne/hooks/use-hooks.ts';
 import { dispatch } from '../../../../src/ohne/http/dispatch.ts';
 import { createRouter } from '../../../../src/ohne/http/router.ts';
 import { createServer } from '../../../../src/ohne/http/server.ts';
 import { DEFAULTS } from '../../../../src/ohne/layers/config.ts';
 import { useLayers } from '../../../../src/ohne/layers/use-layers.ts';
 import { usePrinter } from '../../../../src/ohne/printer/use-printer.ts';
+import { queryUntyped } from '../../../../src/ohne/query/query.ts';
 import { connectTest, dialect } from '../../../_dialect.ts';
 
 usePrinter().configure({ stream: { write: () => true } });
@@ -41,8 +45,21 @@ useCollections().register('Users', { name: 'Users', collection: UsersCollection 
 useCollections().register('Sessions', { name: 'Sessions', collection: SessionsCollection });
 
 const db = await connectTest();
+let afterRead: ((sql: string, params?: SQLParams) => Promise<void>) | undefined;
 registerDialect(dialect);
-registerDatabase(db);
+registerDatabase(
+  new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (key !== 'query' && key !== 'queryOne') return value.bind(target);
+      return async (sql: string, params?: SQLParams) => {
+        const rows = await value.call(target, sql, params);
+        await afterRead?.(sql, params);
+        return rows;
+      };
+    },
+  }),
+);
 await syncDatabase(db, dialect, {
   desired: buildDesiredSchema(useCollections(), useFields() as never),
 });
@@ -59,11 +76,12 @@ async function attempt(
   ip: string,
   signal?: AbortSignal,
   email = 'thrall@horde.gg',
+  password = 'lok-tar',
 ): Promise<Response> {
   const request = new Request('http://localhost/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password: 'lok-tar' }),
+    body: JSON.stringify({ email, password }),
     signal,
   });
   const { response } = await dispatch(login, request, new URL(request.url), {}, { ip });
@@ -161,5 +179,80 @@ describe('POST /auth/login', () => {
       server.close();
       server.closeAllConnections();
     }
+  });
+});
+
+describe('POST /auth/login racing a password change', () => {
+  async function racing(
+    email: string,
+    change: (UUID: string) => void,
+  ): Promise<{ response: Response; fired: string[]; sessions: number }> {
+    const { UUID } = await queryUntyped('Users').createOrThrow({ email, password: 'old-password' });
+    const fired: string[] = [];
+    hook('auth:signed-in', () => {
+      fired.push('signed-in');
+    });
+    hook('auth:credential-rejected', () => {
+      fired.push('credential-rejected');
+    });
+    change(UUID as string);
+    try {
+      const response = await attempt('192.0.2.1', undefined, email, 'old-password');
+      const sessions = await queryUntyped('Sessions').unscoped().where({ user: UUID }).count();
+      return { response, fired, sessions };
+    } finally {
+      afterRead = undefined;
+      useHooks().delete('auth:signed-in');
+      useHooks().delete('auth:credential-rejected');
+      useHooks().delete('record:committed');
+    }
+  }
+
+  function changePassword(UUID: string): Promise<unknown> {
+    return queryUntyped('Users').where({ UUID }).updateOrThrow({ password: 'new-password' });
+  }
+
+  function assertRefused({ response, fired, sessions }: Awaited<ReturnType<typeof racing>>): void {
+    strictEqual(response.status, 401);
+    deepStrictEqual(response.headers.getSetCookie(), []);
+    strictEqual(sessions, 0);
+    deepStrictEqual(fired, ['credential-rejected']);
+  }
+
+  it('opens no session for a password changed after the login read it', async () => {
+    const email = 'jaina@kirintor.gg';
+    const result = await racing(email, (UUID) => {
+      afterRead = async (sql, params) => {
+        if (!sql.includes('"password"') || !JSON.stringify(params).includes(email)) return;
+        afterRead = undefined;
+        await changePassword(UUID);
+      };
+    });
+    assertRefused(result);
+  });
+
+  it('opens no session for a password changed after the session was stored', async () => {
+    const result = await racing('khadgar@kirintor.gg', (UUID) => {
+      hook('record:committed', async ({ collection, operation }) => {
+        if (collection !== 'Sessions' || operation !== 'create') return;
+        useHooks().delete('record:committed');
+        await changePassword(UUID);
+      });
+    });
+    assertRefused(result);
+  });
+
+  it('signs in two parallel logins of one user', async () => {
+    const email = 'medivh@kirintor.gg';
+    const { UUID } = await queryUntyped('Users').createOrThrow({ email, password: 'old-password' });
+    const answers = await Promise.all([
+      attempt('192.0.2.2', undefined, email, 'old-password'),
+      attempt('192.0.2.3', undefined, email, 'old-password'),
+    ]);
+    deepStrictEqual(
+      answers.map((answer) => answer.status),
+      [200, 200],
+    );
+    strictEqual(await queryUntyped('Sessions').unscoped().where({ user: UUID }).count(), 2);
   });
 });

@@ -6,13 +6,15 @@ import {
   queryUntyped,
   readJSONBody,
   unauthorized,
+  useDialect,
 } from 'ohnejs';
 import { hasKey, isEmpty, isPlainObject, isString, isUndefined, pick } from 'ohnejs/utils';
 
 import type { User } from '../../auth/types.ts';
 
 import { validationError } from '../../../ohne/query/write/errors.ts';
-import { checkPassword } from '../../auth/_check-password.ts';
+import { runWrite } from '../../../ohne/query/write/run-write.ts';
+import { checkPassword, stillPassword } from '../../auth/_check-password.ts';
 import { accountFields, accountLayout } from '../../auth/account-layout.ts';
 import { requireUser } from '../../auth/require-user.ts';
 import { toUser } from '../../auth/to-user.ts';
@@ -36,15 +38,25 @@ export default defineHandler(async (): Promise<User> => {
   const { currentPassword, ...input } = body;
   const layout = await accountLayout(user);
   checkWriteInput(input, pick(queryMetadata('Users').fields, accountFields(layout)), 'update');
+  const users = () => queryUntyped('Users').linkReach(linkReach).where({ UUID: user.UUID });
+  let records;
   if (hasKey(input, 'password')) {
     if (!isString(currentPassword) || isEmpty(currentPassword))
       throw validationError({ currentPassword: 'validation.required' });
-    await checkPassword(user.UUID, currentPassword, 'currentPassword');
-  }
-  const [record] = await queryUntyped('Users')
-    .linkReach(linkReach)
-    .where({ UUID: user.UUID })
-    .updateOrThrow(input);
+    const hash = await checkPassword(user.UUID, currentPassword, 'currentPassword');
+    records = await runWrite(
+      useDialect(),
+      undefined,
+      () => false,
+      async (tx) => {
+        if (!(await stillPassword(user.UUID, currentPassword, hash, tx)))
+          throw validationError({ currentPassword: 'auth.incorrectPassword' });
+        return users().use(tx).updateOrThrow(input);
+      },
+      () => undefined,
+    );
+  } else records = await users().updateOrThrow(input);
+  const [record] = records;
   if (isUndefined(record)) throw unauthorized();
   return toUser(record, layout);
 });
