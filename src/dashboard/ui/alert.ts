@@ -7,6 +7,7 @@ import { css } from '../render/css.ts';
 import { h } from '../render/h.ts';
 import { inlineChild, proseChild } from './_text-child.ts';
 import { icon } from './icon.ts';
+import { gapClass } from './layout.ts';
 import { STATUS_TONES, type Tone } from './tone.ts';
 import './_tones.ts';
 import './tokens.ts';
@@ -111,7 +112,6 @@ css`
   .ohne-alert-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--ohne-gap);
     margin-top: 0.75em;
   }
 `;
@@ -147,7 +147,9 @@ export function alert(content: Text | Child, options: AlertOptions = {}): HTMLEl
       { class: 'ohne-alert-main' },
       isUndefined(title) ? null : h('p', { class: 'ohne-alert-title' }, inlineChild(title)),
       h('div', { class: 'ohne-alert-content' }, proseChild(content)),
-      isUndefined(actions) ? null : h('div', { class: 'ohne-alert-actions' }, actions),
+      isUndefined(actions)
+        ? null
+        : h('div', { class: `ohne-alert-actions ${gapClass(-1)}` }, actions),
     ),
   );
 }

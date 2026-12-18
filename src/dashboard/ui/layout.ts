@@ -338,7 +338,6 @@ css`
   .ohne-section-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--ohne-gap);
     align-items: center;
   }
 
@@ -506,7 +505,9 @@ export function section(...args: (SectionOptions | Child)[]): HTMLElement {
               ? null
               : h('div', { class: 'ohne-section-description' }, proseChild(description)),
           ),
-          isUndefined(actions) ? null : h('div', { class: 'ohne-section-actions' }, actions),
+          isUndefined(actions)
+            ? null
+            : h('div', { class: `ohne-section-actions ${gapClass(-1)}` }, actions),
         );
   return h(
     'section',

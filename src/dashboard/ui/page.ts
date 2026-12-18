@@ -113,7 +113,6 @@ css`
   .ohne-page-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--ohne-gap);
     align-items: center;
     margin-top: 0.5em;
   }
@@ -198,7 +197,9 @@ export function page(options: PageOptions, ...children: Child[]): HTMLElement {
       isUndefined(description)
         ? null
         : h('div', { class: 'ohne-page-description' }, proseChild(description)),
-      isUndefined(actions) ? null : h('div', { class: 'ohne-page-actions' }, actions),
+      isUndefined(actions)
+        ? null
+        : h('div', { class: `ohne-page-actions ${gapClass(-1)}` }, actions),
     ),
     ...children,
   );

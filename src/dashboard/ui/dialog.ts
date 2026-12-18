@@ -7,6 +7,7 @@ import { css } from '../render/css.ts';
 import { h } from '../render/h.ts';
 import { resolveText, type Text } from '../runtime/text.ts';
 import { button } from './button.ts';
+import { gapClass } from './layout.ts';
 import { popup } from './popup-overlay.ts';
 import { renderProse } from './prose.ts';
 import './tokens.ts';
@@ -95,7 +96,6 @@ css`
 
   .ohne-dialog-actions {
     display: flex;
-    gap: var(--ohne-gap);
     justify-content: flex-end;
     flex-wrap: wrap;
   }
@@ -168,7 +168,7 @@ export function dialogHost(): Child {
             })(),
         h(
           'div',
-          { class: 'ohne-dialog-actions' },
+          { class: `ohne-dialog-actions ${gapClass(-1)}` },
           dialog.actions.map((action) =>
             button(action.label, {
               variant: action.variant,
