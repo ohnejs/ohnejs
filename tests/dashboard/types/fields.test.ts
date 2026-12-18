@@ -97,7 +97,10 @@ describe('field', () => {
   it('types a spec with the options as written', () => {
     assertType<
       typeof raid.faction,
-      FieldSpec<'select', { readonly choices: ['horde', 'alliance']; readonly default: 'horde' }>
+      FieldSpec<
+        'select',
+        { readonly choices: readonly ['horde', 'alliance']; readonly default: 'horde' }
+      >
     >(true);
   });
 

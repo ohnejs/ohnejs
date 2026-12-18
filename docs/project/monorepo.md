@@ -188,7 +188,7 @@ Create `apps/web` with these files:
   "devDependencies": {
     "@types/node": "26.0.0",
     "@types/react": "19.3.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
 ```
