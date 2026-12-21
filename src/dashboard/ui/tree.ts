@@ -323,12 +323,11 @@ export function tree<T>(options: TreeOptions<T>): HTMLElement {
     clearTimeout(unsetPlaceholderItemHeightTimeout);
     unsetPlaceholderItemHeightTimeout = setTimeout(() => (placeholderItemHeight = undefined), 1000);
 
-    if (isUndefined(placeholderItemHeight)) {
-      placeholderItemHeight = calcItemSizes().itemHeight;
-    }
+    const itemHeight = placeholderItemHeight ?? calcItemSizes().itemHeight;
+    if (root.isConnected) placeholderItemHeight = itemHeight;
 
-    placeholderStart.value = Math.floor(y / placeholderItemHeight);
-    placeholderEnd.value = Math.ceil((y + scrollableEl.offsetHeight) / placeholderItemHeight);
+    placeholderStart.value = Math.floor(y / itemHeight);
+    placeholderEnd.value = Math.ceil((y + scrollableEl.offsetHeight) / itemHeight);
   };
 
   const focusPrevious = (event?: Event): void => {
