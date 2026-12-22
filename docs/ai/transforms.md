@@ -15,7 +15,7 @@ export default defineConfig({
   ai: {
     model: 'claude',
     models: {
-      claude: { provider: 'anthropic', model: 'claude-opus-5-5', key: 'ANTHROPIC_API_KEY' },
+      claude: { provider: 'anthropic', model: 'claude-opus-5-6', key: 'ANTHROPIC_API_KEY' },
     },
     data: { Items: ['name', 'tooltip'] },
   },

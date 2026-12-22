@@ -146,7 +146,6 @@ describe('createOpenAIProvider', () => {
       stream: true,
       store: false,
       include: ['reasoning.encrypted_content'],
-      instructions: 'Be brief.\n\nNow.',
       tools: [
         {
           type: 'function',
@@ -156,7 +155,10 @@ describe('createOpenAIProvider', () => {
           strict: false,
         },
       ],
-      input: [{ role: 'user', content: 'Hi' }],
+      input: [
+        { role: 'developer', content: 'Be brief.\n\nNow.' },
+        { role: 'user', content: 'Hi' },
+      ],
     });
   });
 
@@ -260,7 +262,8 @@ describe('createOpenAIProvider', () => {
       { type: 'function_call_output', call_id: 'call_1', output: '{"status":200}' },
       { type: 'function_call_output', call_id: 'call_2', output: 'Refused' },
     ]);
-    strictEqual(JSON.stringify(server.requests[1]?.body.input), JSON.stringify(transcript));
+    const input = server.requests[1]?.body.input as unknown[];
+    strictEqual(JSON.stringify(input.slice(1)), JSON.stringify(transcript));
   });
 
   it("sends the model's maxOutput as its cap", async () => {
@@ -295,8 +298,10 @@ describe('createOpenAIProvider', () => {
         max_output_tokens: 8192,
         stream: true,
         store: false,
-        instructions: 'Be brief.\n\nNow.',
-        input: [{ role: 'user', content: 'Translate' }],
+        input: [
+          { role: 'developer', content: 'Be brief.\n\nNow.' },
+          { role: 'user', content: 'Translate' },
+        ],
         text: { format: { type: 'json_schema', name: 'answer', schema, strict: true } },
       });
     });

@@ -297,7 +297,7 @@ describe('createOpenAICompatibleProvider', () => {
     });
     const structured = sse([chunk({ content: '{}' }), ...tail('stop')]) + done();
     for (const baseURL of [undefined, 'https://api.openai.com/v1/']) {
-      const own = createOpenAICompatibleProvider({ model: 'gpt-5', key: 'k', baseURL });
+      const own = createOpenAICompatibleProvider({ model: 'gpt-6.2-sol', key: 'k', baseURL });
       server.answer({ body: hello() }, { body: structured });
       await Array.fromAsync(own.step(request, signal));
       await own.complete({ system: request.system, input: 'Translate', schema }, signal);

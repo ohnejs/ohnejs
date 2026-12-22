@@ -89,7 +89,7 @@ declare module 'ohnejs' {
        * @example
        * ```ts
        * {
-       *   claude: { provider: 'anthropic', model: 'claude-opus-5-5', key: 'ANTHROPIC_API_KEY' },
+       *   claude: { provider: 'anthropic', model: 'claude-opus-5-6', key: 'ANTHROPIC_API_KEY' },
        *   local: {
        *     provider: 'openai-compatible',
        *     model: 'qwen3',
@@ -385,13 +385,13 @@ export interface AnthropicModel extends AIModelBase {
    *
    * @example
    * ```ts
-   * 'claude-opus-5-5'
+   * 'claude-opus-5-6'
    * ```
    */
   model: LiteralUnion<
     | 'claude-fable-5-1'
-    | 'claude-opus-5-5'
-    | 'claude-sonnet-5-5'
+    | 'claude-opus-5-6'
+    | 'claude-sonnet-5-6'
     | 'claude-haiku-5-5'
     | 'claude-haiku-4-5'
   >;
@@ -446,11 +446,15 @@ export interface GeminiModel extends AIModelBase {
    *
    * @example
    * ```ts
-   * 'gemini-3.8-flash'
+   * 'gemini-helium'
    * ```
    */
   model: LiteralUnion<
-    'gemini-4-argon' | 'gemini-3.8-flash' | 'gemini-3.6-flash' | 'gemini-3.5-flash-lite'
+    | 'gemini-4-carbon'
+    | 'gemini-4-neon'
+    | 'gemini-helium'
+    | 'gemini-3.8-flash'
+    | 'gemini-3.5-flash-lite'
   >;
 }
 

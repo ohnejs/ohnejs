@@ -17,7 +17,7 @@ export default defineConfig({
   ai: {
     model: 'claude',
     models: {
-      claude: { provider: 'anthropic', model: 'claude-opus-5-5', key: 'ANTHROPIC_API_KEY' },
+      claude: { provider: 'anthropic', model: 'claude-opus-5-6', key: 'ANTHROPIC_API_KEY' },
     },
   },
 });
@@ -33,9 +33,9 @@ Set `ANTHROPIC_API_KEY` in your [environment](../project/env.md), and the
 
 ```ts
 models: {
-  claude: { provider: 'anthropic', model: 'claude-opus-5-5', key: 'ANTHROPIC_API_KEY' },
-  gpt: { provider: 'openai', model: 'gpt-5', key: 'OPENAI_API_KEY' },
-  gemini: { provider: 'gemini', model: 'gemini-3.8-flash', key: 'GEMINI_API_KEY' },
+  claude: { provider: 'anthropic', model: 'claude-opus-5-6', key: 'ANTHROPIC_API_KEY' },
+  gpt: { provider: 'openai', model: 'gpt-6.2-sol', key: 'OPENAI_API_KEY' },
+  gemini: { provider: 'gemini', model: 'gemini-helium', key: 'GEMINI_API_KEY' },
   local: {
     provider: 'openai-compatible',
     model: 'qwen3',

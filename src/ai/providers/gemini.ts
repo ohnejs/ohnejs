@@ -100,7 +100,7 @@ const MALFORMED: Record<string, string> = {
  *
  * @example
  * ```ts
- * const provider = createGeminiProvider({ model: 'gemini-3.8-flash', key })
+ * const provider = createGeminiProvider({ model: 'gemini-helium', key })
  * ```
  */
 export function createGeminiProvider(options: ProviderOptions): Provider {

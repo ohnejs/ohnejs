@@ -1,6 +1,6 @@
 import type { SSEMessage } from 'ohnejs/utils';
 
-import { isPlainObject, merge, joinURL } from 'ohnejs/utils';
+import { isEmpty, isPlainObject, merge, joinURL } from 'ohnejs/utils';
 
 import type {
   Completion,
@@ -11,6 +11,7 @@ import type {
   TextEvent,
   ToolCall,
   ToolDefinition,
+  TranscriptItem,
   Usage,
 } from './provider.ts';
 
@@ -57,7 +58,7 @@ const ANSWER = 'answer';
  *
  * @example
  * ```ts
- * const provider = createOpenAIProvider({ model: 'gpt-5', key })
+ * const provider = createOpenAIProvider({ model: 'gpt-6.2-sol', key })
  * ```
  */
 export function createOpenAIProvider(options: ProviderOptions): Provider {
@@ -80,9 +81,8 @@ export function createOpenAIProvider(options: ProviderOptions): Provider {
         stream: true,
         store: false,
         include: ['reasoning.encrypted_content'],
-        instructions: toInstructions(request.system),
         tools: request.tools.map(toTool),
-        input: request.transcript,
+        input: [...toDeveloper(request.system), ...request.transcript],
       };
       return retriedStream(async function* () {
         const response = yield* readResponse(await post(body, signal));
@@ -104,8 +104,7 @@ export function createOpenAIProvider(options: ProviderOptions): Provider {
         max_output_tokens: cap,
         stream: true,
         store: false,
-        instructions: toInstructions(request.system),
-        input: [{ role: 'user', content: request.input }],
+        input: [...toDeveloper(request.system), { role: 'user', content: request.input }],
         text: {
           format: { type: 'json_schema', name: ANSWER, schema: request.schema, strict: true },
         },
@@ -156,8 +155,10 @@ async function* readResponse(
   throw endedEarly();
 }
 
-function toInstructions(blocks: PromptBlock[]): string {
-  return blocks.map((block) => block.text).join('\n\n');
+// Not `instructions`: GPT-6.2 and later read those after `input`, where nothing is cached.
+function toDeveloper(blocks: PromptBlock[]): TranscriptItem[] {
+  if (isEmpty(blocks)) return [];
+  return [{ role: 'developer', content: blocks.map((block) => block.text).join('\n\n') }];
 }
 
 function toTool(tool: ToolDefinition): Record<string, unknown> {
