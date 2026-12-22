@@ -79,6 +79,22 @@ export function says(text: string): string {
 }
 
 /**
+ * An answer that thinks, then says `text`.
+ */
+export function thinks(text: string): string {
+  return sse([
+    start(),
+    ...block(
+      0,
+      { type: 'thinking', thinking: '', signature: '' },
+      { type: 'signature_delta', signature: 'sig' },
+    ),
+    ...block(1, { type: 'text', text: '' }, { type: 'text_delta', text }),
+    ...end('end_turn'),
+  ]);
+}
+
+/**
  * An answer that says `text`, then makes `calls`.
  * An empty `text` streams no text block, as a tool-only answer does.
  */
@@ -116,6 +132,17 @@ export const REFUSED = {
   status: 400,
   body: '{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}',
 };
+
+/**
+ * `items` with the context fence cut off each message, as the person's words read.
+ */
+export function typed(items: unknown): { role: string; content: unknown }[] {
+  return (items as { role: string; content: unknown }[]).map((item) =>
+    typeof item.content === 'string'
+      ? { ...item, content: item.content.replace(/^<context>\n[^]*?\n<\/context>\n\n/, '') }
+      : item,
+  );
+}
 
 /**
  * Reads every event of a turn route's stream, until the step ends and the stream closes.

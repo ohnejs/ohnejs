@@ -18,7 +18,7 @@ import {
   enforceTurnsLimit,
   probeTokens,
 } from '../../../turns/limits.ts';
-import { userMessage } from '../../../turns/prompt.ts';
+import { userMessage, withContext } from '../../../turns/prompt.ts';
 import { pruneTurns } from '../../../turns/prune.ts';
 import { flowModels, startableFlows } from '../../../turns/run-flow.ts';
 import { usableSkill } from '../../../turns/skills.ts';
@@ -44,7 +44,7 @@ const MAX_PAGE = 256;
 
 /**
  * A dashboard path: a leading slash, then no whitespace or control character.
- * The page lands in the system prompt, so it never opens a line of its own there.
+ * The page lands in the context fence, so it never opens a line of its own there.
  */
 const PAGE_RE = /^\/[^\s\p{Cc}]*$/u;
 
@@ -123,7 +123,7 @@ export default defineHandler(async (): Promise<ReadableStream<Uint8Array>> => {
             ...(!isUndefined(after) && activeModel(after) === model
               ? followUpTranscript(after, provider)
               : []),
-            ...provider.transcript.user(userMessage(input, skill)),
+            ...provider.transcript.user(withContext(userMessage(input, skill), { user, page })),
           ]
         : [],
       ...(isUndefined(flow)

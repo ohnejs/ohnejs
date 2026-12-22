@@ -181,7 +181,7 @@ export async function runStep(run: StepRun, stream: EventStream): Promise<void> 
       }
       const surface = await renderSurface(user, modelSeesValues(running.model), act?.tiers);
       request = {
-        system: buildPrompt(surface.text, { user, page: turn.page }),
+        system: buildPrompt(surface.text),
         tools: [...TOOLS],
         transcript: turn.transcript,
       };
@@ -209,7 +209,7 @@ export async function runStep(run: StepRun, stream: EventStream): Promise<void> 
       charged = true;
       await chargeTokens(user, done.usage);
       turn.usage = addUsage(turn.usage, done.usage);
-      turn.transcript = [...turn.transcript, ...done.items];
+      turn.transcript = [...(done.transcript ?? turn.transcript), ...done.items];
       const closing = done.stop !== 'calls' ? done.stop : turn.step >= steps ? 'steps' : null;
       if (closing === 'end' && !isNull(turn.flow)) {
         leaveNode(turn.flow, turn.flow.node as string);

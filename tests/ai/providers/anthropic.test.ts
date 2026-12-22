@@ -319,6 +319,38 @@ describe('createAnthropicProvider', () => {
     strictEqual(server.requests.length, 1);
   });
 
+  it('leaves its thinking out after a 400, and an item that held nothing else', async () => {
+    const bound = {
+      status: 400,
+      body: '{"type":"error","error":{"type":"invalid_request_error","message":"bound"}}',
+    };
+    const thinking = { type: 'thinking', thinking: '', signature: 'sig' };
+    const said = { type: 'text', text: 'Hello' };
+    const transcript = [
+      { role: 'user', content: 'Hi' },
+      { role: 'assistant', content: [thinking, said] },
+      { role: 'user', content: 'Go on' },
+      { role: 'assistant', content: [{ type: 'redacted_thinking', data: 'x' }] },
+      { role: 'user', content: 'And?' },
+    ];
+    server.answer(bound, { body: hello() });
+    const bare = [
+      transcript[0],
+      { role: 'assistant', content: [said] },
+      transcript[2],
+      transcript[4],
+    ];
+    const [done] = (await run({ ...request, transcript })).filter(isDone);
+    deepStrictEqual(done?.transcript, bare);
+    deepStrictEqual(
+      server.requests.map(({ body }) => body.messages),
+      [transcript, bare],
+    );
+    server.answer(bound, bound);
+    await rejects(run({ ...request, transcript }), { code: 'status', status: 400 });
+    strictEqual(server.requests.length, 4);
+  });
+
   it('gives up after two reruns', async () => {
     const limited = rateLimited({ 'retry-after': '0' });
     server.answer(limited, limited, limited);

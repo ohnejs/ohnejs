@@ -1,22 +1,24 @@
 import type { SSEMessage } from 'ohnejs/utils';
 
-import { isPlainObject, isUndefined, merge, joinURL } from 'ohnejs/utils';
+import { isArray, isEmpty, isPlainObject, isUndefined, merge, joinURL } from 'ohnejs/utils';
 
 import type {
   Completion,
   PromptBlock,
   Provider,
   ProviderOptions,
+  StepRequest,
   StopReason,
   TextEvent,
   ToolCall,
   ToolDefinition,
+  TranscriptItem,
   Usage,
 } from './provider.ts';
 
 import { retried, retriedStream } from './_retry.ts';
 import { drain, endedEarly, parseJSON, postEvents } from './_wire.ts';
-import { DEFAULT_MAX_OUTPUT, providerError } from './provider.ts';
+import { DEFAULT_MAX_OUTPUT, isProviderError, providerError } from './provider.ts';
 
 interface WireUsage {
   input_tokens?: number;
@@ -106,16 +108,27 @@ export function createAnthropicProvider(options: ProviderOptions): Provider {
 
   return {
     step(request, signal) {
-      const body = {
-        model: options.model,
-        max_tokens: cap,
-        stream: true,
-        system: toSystem(request.system),
-        tools: request.tools.map(toTool),
-        messages: request.transcript,
-      };
+      const send = (messages: TranscriptItem[]) =>
+        post(
+          {
+            model: options.model,
+            max_tokens: cap,
+            stream: true,
+            system: toSystem(request.system),
+            tools: request.tools.map(toTool),
+            messages,
+          },
+          signal,
+        );
       return retriedStream(async function* () {
-        const { blocks, stop, usage, model } = yield* readMessage(await post(body, signal));
+        let transcript: TranscriptItem[] | undefined;
+        const events = await send(request.transcript).catch((error: unknown) => {
+          if (!isProviderError(error) || error.status !== 400 || !hasThinking(request)) throw error;
+          // Claude refuses its earlier thinking once the prompt before it changed.
+          transcript = request.transcript.flatMap(withoutThinking);
+          return send(transcript);
+        });
+        const { blocks, stop, usage, model } = yield* readMessage(events);
         yield {
           type: 'done',
           calls: blocks.filter((block) => block.type === 'tool_use').map(toCall),
@@ -123,6 +136,7 @@ export function createAnthropicProvider(options: ProviderOptions): Provider {
           usage: toUsage(usage),
           model,
           items: [{ role: 'assistant', content: blocks }],
+          ...(isUndefined(transcript) ? {} : { transcript }),
         };
       }, signal);
     },
@@ -211,6 +225,20 @@ async function* readMessage(events: AsyncIterable<SSEMessage>): AsyncGenerator<T
     }
   }
   throw endedEarly();
+}
+
+function isThinking(block: Block): boolean {
+  return block.type === 'thinking' || block.type === 'redacted_thinking';
+}
+
+function hasThinking({ transcript }: StepRequest): boolean {
+  return transcript.some(({ content }) => isArray<Block[]>(content) && content.some(isThinking));
+}
+
+function withoutThinking(item: TranscriptItem): TranscriptItem[] {
+  if (!isArray<Block[]>(item.content)) return [item];
+  const content = item.content.filter((block) => !isThinking(block));
+  return isEmpty(content) ? [] : [{ ...item, content }];
 }
 
 function billing(error: Record<string, unknown>): boolean {

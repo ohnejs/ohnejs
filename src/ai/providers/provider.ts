@@ -275,6 +275,11 @@ export interface DoneEvent {
    * The assistant's items of this step, to append to the transcript before the next one.
    */
   items: TranscriptItem[];
+
+  /**
+   * The transcript the step ran on, when the provider refused the one it was given.
+   */
+  transcript?: TranscriptItem[];
 }
 
 /**

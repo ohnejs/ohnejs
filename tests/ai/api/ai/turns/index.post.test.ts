@@ -15,7 +15,7 @@ import { queryUntyped } from '../../../../../src/ohne/query/query.ts';
 import { useSkills } from '../../../../../src/ohne/skills/use-skills.ts';
 import { call, route, signIn, withAI } from '../../../_fixture.ts';
 import { startProviderServer } from '../../../providers/_server.ts';
-import { calls, cut, readEvents, REFUSED, says } from './_stand-in.ts';
+import { calls, cut, readEvents, REFUSED, says, thinks, typed } from './_stand-in.ts';
 
 const TURNS = route('POST', '/ai/turns', turnsPost);
 const KEY = 'AI_TURNS_TEST_KEY';
@@ -138,7 +138,7 @@ describe('POST /ai/turns', () => {
       ok(turn?.closedAt !== null);
       strictEqual(turn?.reason, 'end');
       deepStrictEqual(turn?.usage, { fresh: 25, cacheRead: 0, cacheWrite: 0, output: 12 });
-      deepStrictEqual(turn?.transcript, [
+      deepStrictEqual(typed(turn?.transcript), [
         { role: 'user', content: 'Who is level 60?' },
         { role: 'assistant', content: [{ type: 'text', text: 'Nobody yet.' }] },
       ]);
@@ -160,17 +160,16 @@ describe('POST /ai/turns', () => {
         ['# The API', false],
         ['# Instructions', true],
         ['# This app', true],
-        ['# Person', false],
       ],
     );
     ok(system[3].text.includes('POST /collections/characters/query'));
-    ok(system[4].text.includes('Page: /collections/characters'));
     const tools = seen?.body.tools as { name: string }[] | undefined;
     deepStrictEqual(
       tools?.map((tool) => tool.name),
       ['request', 'describe', 'skill', 'open'],
     );
-    deepStrictEqual(seen?.body.messages, [
+    match(JSON.stringify(seen?.body.messages), /\\nPage: \/collections\/characters\\n/);
+    deepStrictEqual(typed(seen?.body.messages), [
       {
         role: 'user',
         content: '<skill name="weekly-report">\nSum up the week.\n</skill>\n\nWho is level 60?',
@@ -379,15 +378,48 @@ describe('POST /ai/turns', () => {
         { role: 'assistant', content: [{ type: 'text', text: 'Nobody yet.' }] },
         { role: 'user', content: 'And level 59?' },
       ];
-      deepStrictEqual(server.requests[1]?.body.messages, conversation);
+      deepStrictEqual(typed(server.requests[1]?.body.messages), conversation);
       const turn = await loadTurn(follow);
-      deepStrictEqual(turn?.transcript, [
+      deepStrictEqual(typed(turn?.transcript), [
         ...conversation,
         { role: 'assistant', content: [{ type: 'text', text: 'Still nobody.' }] },
       ]);
       strictEqual(turn?.step, 1);
       strictEqual((await loadTurn(id))?.transcript.length, 2);
     });
+  });
+
+  it('only appends when the follow-up comes from another page', async () => {
+    server.answer({ body: says('Nobody yet.') }, { body: says('Still nobody.') });
+    await withAI(ai(), async () => {
+      const first = await open(ask);
+      await open({ ...ask, page: '/', after: first.events[0]?.data.id });
+      const [before, after] = server.requests.map(
+        ({ body }) => body as { system: unknown; messages: { content: string }[] },
+      );
+      ok(before && after);
+      deepStrictEqual(after.system, before.system);
+      deepStrictEqual(after.messages[0], before.messages[0]);
+      match(after.messages[2].content, /\nPage: \/\n/);
+    });
+  });
+
+  it('keeps refused thinking out of every later follow-up', async () => {
+    server.answer(
+      { body: thinks('One.') },
+      REFUSED,
+      { body: says('Two.') },
+      { body: says('Three.') },
+    );
+    await withAI(ai(), async () => {
+      const first = await open(ask);
+      const second = await open({ ...ask, after: first.events[0]?.data.id });
+      await open({ ...ask, after: second.events[0]?.data.id });
+    });
+    deepStrictEqual(
+      server.requests.map(({ body }) => JSON.stringify(body.messages).includes('"thinking"')),
+      [false, true, false, false],
+    );
   });
 
   it('closes the calls a turn left waiting before it follows up on it', async () => {
@@ -404,7 +436,7 @@ describe('POST /ai/turns', () => {
       const id = first.events[0]?.data.id as string;
       await closeTurn((await loadTurn(id))!, 'idle');
       strictEqual((await open({ ...ask, input: 'Never mind.', after: id })).status, 200);
-      const messages = server.requests[1]?.body.messages as unknown[];
+      const messages = typed(server.requests[1]?.body.messages);
       deepStrictEqual(messages.slice(2), [
         {
           role: 'user',
@@ -429,7 +461,7 @@ describe('POST /ai/turns', () => {
       const id = first.events[0]?.data.id as string;
       const next = await open({ ...ask, input: 'Hi', model: 'fast', after: id });
       strictEqual(next.status, 200);
-      deepStrictEqual(server.requests[1]?.body.messages, [{ role: 'user', content: 'Hi' }]);
+      deepStrictEqual(typed(server.requests[1]?.body.messages), [{ role: 'user', content: 'Hi' }]);
       strictEqual((await loadTurn(next.events[0]?.data.id as string))?.model, 'fast');
     });
   });
@@ -460,7 +492,7 @@ describe('POST /ai/turns', () => {
       strictEqual(retry.status, 200);
       strictEqual((await loadTurn(waiting))?.reason, 'left');
       strictEqual((await loadTurn(retry.events[0]?.data.id as string))?.chat, waiting);
-      const messages = server.requests[0]?.body.messages as { role: string; content: unknown }[];
+      const messages = typed(server.requests[0]?.body.messages);
       deepStrictEqual(messages.at(-1), { role: 'user', content: 'retry' });
     });
   });

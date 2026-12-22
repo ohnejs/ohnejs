@@ -11,7 +11,7 @@ import { queryLocales } from '../../ohne/query/locale.ts';
 import { useAIConfig } from '../config.ts';
 
 /**
- * What the turn context block names about the person and the turn.
+ * What the context fence names about the person and the turn.
  */
 export interface TurnContext {
   /**
@@ -26,17 +26,17 @@ export interface TurnContext {
 }
 
 /**
- * The opening of a fence the person must not forge: a skill's or a flow node's.
+ * The opening of a fence the person must not forge: a skill's, a flow node's or the context's.
  */
-const FENCE_TAG = /<(?=(?:skill|flow)\b)/gi;
+const FENCE_TAG = /<(?=(?:skill|flow|context)\b)/gi;
 
 /**
- * Builds the system prompt of one step: guard, operator, instructions, surface, then the turn context.
+ * Builds the system prompt of one step: guard, operator, instructions, then the surface.
  * A prompt the config empties drops out.
  * The last app block and the surface end a cached prefix, so a provider with breakpoints reuses both.
- * The turn context comes last and is never cached, since it changes per turn.
+ * The turn context stays out, since a model can refuse its earlier thinking once the system prompt changes.
  */
-export function buildPrompt(surface: string, context: TurnContext): PromptBlock[] {
+export function buildPrompt(surface: string): PromptBlock[] {
   const { prompts, instructions } = useAIConfig();
   const app = [
     prompts.guard,
@@ -47,16 +47,19 @@ export function buildPrompt(surface: string, context: TurnContext): PromptBlock[
     .map((text): PromptBlock => ({ text }));
   const last = app.at(-1);
   if (last) last.cache = true;
-  return [
-    ...app,
-    { text: surface, cache: true },
-    { text: contextBlock(context, prompts.reminder) },
-  ];
+  return [...app, { text: surface, cache: true }];
+}
+
+/**
+ * The message that opens a turn: the context fence, then `message`.
+ */
+export function withContext(message: string, context: TurnContext): string {
+  return `${contextFence(context)}\n\n${message}`;
 }
 
 /**
  * The text of the person's message: the skill's fence first when one starts the turn, then the input.
- * A `<skill` or `<flow` the person typed is escaped, so nobody forges a fence's authority from the palette.
+ * A fence opening the person typed is escaped, so nobody forges a fence's authority from the palette.
  */
 export function userMessage(input: string, skill?: { name: string; prompt: Prompt }): string {
   const typed = escapeFences(input);
@@ -105,10 +108,11 @@ export function skillFence(name: string, prompt: Prompt): string {
 }
 
 /**
- * The `# Person` block: language, content locale, date and time zone, the page, and the reminder.
+ * The `<context>` fence: language, content locale, date and time zone, the page, and the reminder.
  * The date reads in the person's time zone, or UTC when they set none.
  */
-function contextBlock({ user, page }: TurnContext, reminder: string): string {
+function contextFence({ user, page }: TurnContext): string {
+  const { reminder } = useAIConfig().prompts;
   const language = user.dashboardLanguage ?? defaultLanguage();
   const locale = user.contentLanguage ?? queryLocales().defaultLocale;
   const timeZone = user.timezone ?? 'UTC';
@@ -116,9 +120,10 @@ function contextBlock({ user, page }: TurnContext, reminder: string): string {
   const date = formatDatePattern(now, 'YYYY-MM-DD', { language: 'en', timeZone });
   const offset = formatDatePattern(now, 'Z', { language: 'en', timeZone });
   return [
-    '# Person',
+    '<context>',
     `Language: ${language}. Content locale: ${locale}. Date: ${date}. Timezone: ${timeZone} (${offset}).`,
     `Page: ${page}`,
     ...(reminder === '' ? [] : [reminder]),
+    '</context>',
   ].join('\n');
 }

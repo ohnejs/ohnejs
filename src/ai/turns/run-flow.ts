@@ -10,7 +10,7 @@ import type { FlowState, Turn } from '../turns/state.ts';
 import { addUsage } from '../providers/provider.ts';
 import { useProvider } from '../providers/use-provider.ts';
 import { chargeFailedCall, chargeTokens, tokenWait } from '../turns/limits.ts';
-import { nodeMessage } from '../turns/prompt.ts';
+import { nodeMessage, withContext } from '../turns/prompt.ts';
 import { usableSkill } from '../turns/skills.ts';
 import { saveTurn } from '../turns/state.ts';
 import { decideModel, useDecider } from './decide.ts';
@@ -141,12 +141,9 @@ export async function enterNode(
       if (model !== flow.model) turn.transcript = [];
       flow.node = id;
       flow.model = model;
-      const message = nodeMessage(
-        flow.name,
-        id,
-        node.act,
-        isEmpty(turn.transcript) ? flow.input : undefined,
-      );
+      const message = isEmpty(turn.transcript)
+        ? withContext(nodeMessage(flow.name, id, node.act, flow.input), { user, page: turn.page })
+        : nodeMessage(flow.name, id, node.act);
       turn.transcript = [...turn.transcript, ...provider.transcript.user(message)];
       return { status: 'node', id, act: node.act, model, provider };
     }

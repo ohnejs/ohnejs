@@ -6,7 +6,7 @@ import { CLOSE_REASONS } from '../turns/state.ts';
  * The `AITurns` collection: one assistant turn per row, its whole state between steps.
  *
  * A step reads the row, runs, and writes it back, so any instance can take the next step.
- * The transcript is provider-native JSON and only ever grows.
+ * The transcript is provider-native JSON.
  * `batches` holds the proposals of each step; the last one without reported results is pending.
  * Beside each proposal it keeps what the browser reported, a claim the server never checks.
  * `page` freezes the dashboard path the person asked from, so every step reads the same context.

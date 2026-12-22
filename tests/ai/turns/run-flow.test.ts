@@ -13,7 +13,7 @@ import { useEnv } from '../../../src/ohne/env/use-env.ts';
 import { useFlows } from '../../../src/ohne/flows/use-flows.ts';
 import { useSkills } from '../../../src/ohne/skills/use-skills.ts';
 import { call, route, signIn, userWith, withAI } from '../_fixture.ts';
-import { calls, readEvents, says } from '../api/ai/turns/_stand-in.ts';
+import { calls, readEvents, says, typed } from '../api/ai/turns/_stand-in.ts';
 import { startProviderServer } from '../providers/_server.ts';
 
 const TURNS = route('POST', '/ai/turns', turnsPost);
@@ -187,7 +187,7 @@ function trail(events: StreamedEvent[]): [string, Record<string, unknown>][] {
  * The messages the stand-in saw in request `index`.
  */
 function messages(index: number): { role: string; content: unknown }[] {
-  return server.requests[index]?.body.messages as { role: string; content: unknown }[];
+  return typed(server.requests[index]?.body.messages);
 }
 
 const ask = { input: 'Who is level 60?', page: '/collections/characters', flow: 'raid-officer' };
@@ -408,7 +408,7 @@ describe('POST /ai/turns with a flow', () => {
       const turn = await loadTurn(events[0]?.data.id as string);
       strictEqual(turn?.step, 2);
       strictEqual(turn?.reason, 'end');
-      deepStrictEqual(turn?.transcript, [
+      deepStrictEqual(typed(turn?.transcript), [
         ...messages(1),
         { role: 'assistant', content: [{ type: 'text', text: 'Two.' }] },
       ]);
@@ -451,7 +451,7 @@ describe('POST /ai/turns with a flow', () => {
     });
   });
 
-  it('runs sibling nodes in order on one transcript, deciding by structured output on the turn model', async () => {
+  it('runs sibling nodes in order on one transcript opened by the context, deciding by structured output on the turn model', async () => {
     server.answer(
       { body: says('{"go":{"probability":0.9}}') },
       { body: says('A done.') },
@@ -476,6 +476,11 @@ describe('POST /ai/turns with a flow', () => {
         { role: 'assistant', content: [{ type: 'text', text: 'A done.' }] },
         { role: 'user', content: '<flow name="twins" node="b">\nB.\n</flow>' },
       ]);
+      const sent = server.requests[2]?.body.messages as { content: string }[];
+      deepStrictEqual(
+        sent.map(({ content }) => content.includes('<context>')),
+        [true, false, false],
+      );
     });
   });
 

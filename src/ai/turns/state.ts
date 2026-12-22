@@ -233,7 +233,7 @@ export interface Turn {
   flow: FlowState | null;
 
   /**
-   * The conversation so far, in the provider's shape; it only ever grows.
+   * The conversation so far, in the provider's shape.
    * A flow node on another model starts it over, since a transcript is bound to its model.
    */
   transcript: TranscriptItem[];

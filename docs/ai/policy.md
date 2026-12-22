@@ -40,7 +40,7 @@ ai: {
 - `guard` - the rules, first in every prompt.
 - `operator` - how the API works: routes, filters, locales, receipts.
 - `transform` - what the tool-less model reads when it [rewrites text](./transforms.md).
-- `reminder` - the line that closes every prompt.
+- `reminder` - the line that goes before every message.
 - `decide` - what a [flow's](./flows.md) decide step reads.
 
 `''` drops a block. To keep a default and add to it, read it from `AI_DEFAULTS`:

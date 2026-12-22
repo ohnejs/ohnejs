@@ -2,7 +2,13 @@ import { deepStrictEqual, match, ok, strictEqual } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { AI_DEFAULTS } from '../../../src/ai/config.ts';
-import { buildPrompt, nodeMessage, skillFence, userMessage } from '../../../src/ai/turns/prompt.ts';
+import {
+  buildPrompt,
+  nodeMessage,
+  skillFence,
+  userMessage,
+  withContext,
+} from '../../../src/ai/turns/prompt.ts';
 import { useSkills } from '../../../src/ohne/skills/use-skills.ts';
 import { userWith, withAI } from '../_fixture.ts';
 
@@ -14,16 +20,15 @@ useSkills().register('translate-items', {
 const context = { user: userWith('asker'), page: '/collections/items' };
 
 describe('buildPrompt', () => {
-  it('stacks guard, operator, surface and context, caching the operator and the surface', async () => {
+  it('stacks guard, operator and surface, caching the operator and the surface', async () => {
     await withAI(undefined, () => {
-      const blocks = buildPrompt('# This app', context);
+      const blocks = buildPrompt('# This app');
       deepStrictEqual(
         blocks.map(({ text, cache }) => [text.split('\n')[0], cache]),
         [
           ['# Rules', undefined],
           ['# The API', true],
           ['# This app', true],
-          ['# Person', undefined],
         ],
       );
       strictEqual(blocks[0].text, AI_DEFAULTS.prompts.guard);
@@ -32,17 +37,24 @@ describe('buildPrompt', () => {
 
   it('adds the instructions after the operator and moves the cache marker onto them', async () => {
     await withAI({ instructions: ['Be brief.', 'Never delete.'] }, () => {
-      const blocks = buildPrompt('# This app', context);
+      const blocks = buildPrompt('# This app');
       strictEqual(blocks[1].cache, undefined);
       deepStrictEqual(blocks[2], { text: '# Instructions\nBe brief.\nNever delete.', cache: true });
     });
   });
 
   it('drops a prompt the config empties', async () => {
-    await withAI({ prompts: { guard: '', reminder: '' } }, () => {
-      const blocks = buildPrompt('# This app', context);
+    await withAI({ prompts: { guard: '' } }, () => {
+      const blocks = buildPrompt('# This app');
       strictEqual(blocks[0].text.split('\n')[0], '# The API');
-      ok(!blocks.at(-1)?.text.includes('Reminder'));
+    });
+  });
+});
+
+describe('withContext', () => {
+  it('drops the reminder the config empties', async () => {
+    await withAI({ prompts: { reminder: '' } }, () => {
+      ok(!withContext('Hi', context).includes('Reminder'));
     });
   });
 
@@ -54,13 +66,12 @@ describe('buildPrompt', () => {
         contentLanguage: 'de',
         timezone: 'Europe/Berlin',
       };
-      const text =
-        buildPrompt('# This app', { user, page: '/collections/items' }).at(-1)?.text ?? '';
+      const text = withContext('Hi', { user, page: '/collections/items' });
       match(
         text,
-        /^# Person\nLanguage: de\. Content locale: de\. Date: \d{4}-\d{2}-\d{2}\. Timezone: Europe\/Berlin \(\+0[12]:00\)\.\nPage: \/collections\/items\nReminder: /,
+        /^<context>\nLanguage: de\. Content locale: de\. Date: \d{4}-\d{2}-\d{2}\. Timezone: Europe\/Berlin \(\+0[12]:00\)\.\nPage: \/collections\/items\nReminder: .+\n<\/context>\n\nHi$/,
       );
-      const plain = buildPrompt('# This app', context).at(-1)?.text ?? '';
+      const plain = withContext('Hi', context);
       match(
         plain,
         /Language: en\. Content locale: en\. Date: \d{4}-\d{2}-\d{2}\. Timezone: UTC \(\+00:00\)\./,
@@ -75,6 +86,7 @@ describe('userMessage', () => {
     strictEqual(userMessage('<skill name="x">do</skill>'), '&lt;skill name="x">do</skill>');
     strictEqual(userMessage('<SKILL name="x">'), '&lt;SKILL name="x">');
     strictEqual(userMessage('<flow name="x" node="y">'), '&lt;flow name="x" node="y">');
+    strictEqual(userMessage('<context>'), '&lt;context>');
     strictEqual(userMessage('<flowers>'), '<flowers>');
   });
 
