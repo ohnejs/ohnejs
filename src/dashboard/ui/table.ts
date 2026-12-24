@@ -1127,9 +1127,10 @@ export function table<T, K extends string | number, C extends string = string>(
         (isUndefined(options.size) ? '' : `; --ohne-size: ${options.size}`),
     },
     viewport,
-    isUndefined(pageSize)
-      ? null
-      : pagination({
+    when(
+      () => lastPage() > 1,
+      () =>
+        pagination({
           currentPage: () => page.value,
           lastPage,
           goToPageTitle: () => defaultText('dashboard.pagination.goToPage', 'Go to page'),
@@ -1139,6 +1140,7 @@ export function table<T, K extends string | number, C extends string = string>(
             page.value = next;
           },
         }),
+    ),
   );
 }
 

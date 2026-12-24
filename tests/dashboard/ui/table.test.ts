@@ -316,6 +316,20 @@ describe('table', () => {
     deepStrictEqual(names(root), ['Anduin', 'Jaina']);
   });
 
+  it('mounts the pager only while there is more than one page', () => {
+    const rows = ref(RAIDERS.slice(0, 2));
+    const root = raidTable(() => rows.value, { pageSize: 2 });
+    const pagers = (): number =>
+      findAll(root, (element) => hasClass(element, 'ohne-pagination')).length;
+    strictEqual(pagers(), 0);
+    rows.value = RAIDERS;
+    flush();
+    strictEqual(pagers(), 1);
+    rows.value = RAIDERS.slice(0, 2);
+    flush();
+    strictEqual(pagers(), 0);
+  });
+
   it('closes an open actions menu when the rows change', () => {
     const rows = ref(RAIDERS);
     const picked: string[] = [];
