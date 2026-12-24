@@ -141,11 +141,14 @@ css`
     bottom: var(--ohne-keyboard-inset, 0px);
     left: 0;
     --inset: 1rem;
-    display: flex;
     /* Above the keyboard, the home indicator is already covered. */
+    --inset-bottom: max(
+      var(--inset),
+      env(safe-area-inset-bottom) - var(--ohne-keyboard-inset, 0px)
+    );
+    display: flex;
     padding: max(var(--inset), env(safe-area-inset-top))
-      max(var(--inset), env(safe-area-inset-right))
-      max(var(--inset), env(safe-area-inset-bottom) - var(--ohne-keyboard-inset, 0px))
+      max(var(--inset), env(safe-area-inset-right)) var(--inset-bottom)
       max(var(--inset), env(safe-area-inset-left));
     outline: none;
   }
@@ -256,8 +259,22 @@ css`
 
     .ohne-popup:not(.ohne-popup-full-height) .ohne-popup-footer {
       position: sticky;
-      z-index: 1;
+      z-index: 2;
       bottom: 0;
+      background-color: hsl(var(--ohne-card));
+      border-radius: 0 0 var(--ohne-radius) var(--ohne-radius);
+    }
+
+    /* The footer sticks above the popup's inset, where the content would show through. */
+    .ohne-popup:not(.ohne-popup-full-height)
+      .ohne-popup-container:has(> .ohne-popup-footer:not(:empty))::after {
+      content: '';
+      position: sticky;
+      z-index: 1;
+      bottom: calc(-1 * var(--inset-bottom));
+      display: block;
+      height: calc(var(--inset-bottom) + var(--ohne-radius));
+      margin-top: calc(-1 * (var(--inset-bottom) + var(--ohne-radius)));
       background-color: hsl(var(--ohne-card));
       border-radius: 0 0 var(--ohne-radius) var(--ohne-radius);
     }
