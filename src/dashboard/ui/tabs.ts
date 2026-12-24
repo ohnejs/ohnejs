@@ -85,7 +85,7 @@ css`
   }
 
   .ohne-tabs-content:not(:first-child) {
-    margin-top: 0.5em;
+    margin-top: var(--ohne-gap);
   }
 `;
 

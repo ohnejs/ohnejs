@@ -125,7 +125,7 @@ css`
     + .ohne-fields-tabs-content
     > .ohne-fields-stack
     > .ohne-fields-card:first-child {
-    margin-top: calc(-1rem + 0.5em);
+    margin-top: calc(var(--ohne-gap) - 1rem);
   }
 
   .ohne-card-body

@@ -216,10 +216,6 @@ css`
     width: 100%;
   }
 
-  .o-media-details-fields .ohne-tabs-content:not(:first-child) {
-    margin-top: 0.75rem;
-  }
-
   .o-media-details-field a {
     text-decoration: none;
   }
